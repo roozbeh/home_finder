@@ -169,3 +169,57 @@ class AtlasBuyerTest(TestCase):
         self.assertEqual(self.client.get('/homes/property-type-count?photo_categories=yes').json, {'count': 1})
         self.listing['photos'] = [PHOTO[:-1] + '4']
         self.assertEqual(self.client.get('/homes/property-type-count?photo_categories=yes').json, {'count': 0})
+
+    def test_v3_filters_keep_global_bands_and_require_current_public_grants(self):
+        import json
+        from tempfile import TemporaryDirectory
+
+        from kitchen_v3_evidence import gallery_fingerprint
+
+        rule = self.catalog.rules['MLSLISTINGS']
+        values = rule['internet_display_values']['Full Street Address']
+        self.listing['photo_gallery_fetched'] = NOW.isoformat()
+        self.listing['gallery_photo_labels'] = [{'photo_id': mls_photo_variant(PHOTO)[0], 'category': 'kitchen'}]
+        with TemporaryDirectory() as folder:
+            path = self.catalog.v3_path = Path(folder) / 'public-v3.json'
+            path.write_text(json.dumps({'version': 3, 'population': 101, 'listings': {
+                'MLSLISTINGS': {self.listing['LISTING_ID']: {
+                    'rank': 11, 'modernity': 'dated', 'gallery': gallery_fingerprint(self.listing),
+                }},
+            }}))
+            endpoint = '/homes/property-type-count'
+            self.assertEqual(self.client.get(endpoint + '?flip_potential=10').json, {'count': 0})
+            self.assertEqual(self.client.get(endpoint + '?kitchen_type=dated').json, {'count': 0})
+            rule['allow'].update(facts=True, flip_potential=True, kitchen_type=True)
+            self.assertEqual(self.client.get(endpoint + '?kitchen_type=dated').json, {'count': 0})
+            values.extend(('facts', 'flip_potential', 'kitchen_type'))
+            self.assertEqual(self.client.get(endpoint + '?flip_potential=5').json, {'count': 0})
+            combo = '?city=MENLO+PARK&flip_potential=10&kitchen_type=mixed&kitchen_type=dated&min_price=900000'
+            self.assertEqual(self.client.get(endpoint + combo).json, {'count': 1})
+            self.assertEqual(self.client.get(endpoint + combo + '&photo_categories=yes').json, {'count': 1})
+            self.assertEqual(self.client.get(endpoint + combo + '&photo_categories=no').json, {'count': 0})
+            self.assertEqual(self.client.get(endpoint + combo + '&purchase_recommendation=yes').json, {'count': 0})
+            self.assertEqual(self.client.get(endpoint + combo + '&good_investment=yes').json, {'count': 0})
+            page = self.client.get('/homes' + combo)
+            self.assertIn(self.public_id.encode(), page.data)
+            self.assertIn(b'Experimental relative ranking', page.data)
+            self.assertIn(b'value="dated" checked', page.data)
+            self.assertIn(b'value="mixed" checked', page.data)
+            result = self.client.get('/homes/map-data' + combo).json[0]
+            self.assertEqual(set(result), {'point', 'label', 'price', 'url'})
+            self.assertIn('kitchen_type=mixed&kitchen_type=dated', result['url'])
+            pin = self.client.get(f'{self.url}/map-preview' + combo)
+            self.assertEqual(pin.status_code, 200)
+            self.assertNotIn('modernity', pin.json)
+            self.assertNotIn('gallery', pin.json)
+            self.assertNotIn('rank', pin.json)
+            self.assertEqual(self.client.get(endpoint + '?kitchen_type=unknown').status_code, 400)
+            self.assertEqual(self.client.get(endpoint + '?flip_potential=20').status_code, 400)
+
+            self.listing['photo_gallery_fetched'] = 'new gallery'
+            self.assertEqual(self.client.get(endpoint + combo).json, {'count': 0})
+            self.assertEqual(self.client.get(f'{self.url}/map-preview' + combo).status_code, 404)
+            self.assertEqual(self.client.get(endpoint + '?flip_potential=10').json, {'count': 1})
+            self.assertEqual(self.client.get(endpoint).json, {'count': 1})
+            self.listing['details']['INTERNET_SITES'] = 'No - No Sites'
+            self.assertEqual(self.client.get(endpoint + '?flip_potential=10').json, {'count': 0})

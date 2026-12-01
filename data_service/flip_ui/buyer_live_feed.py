@@ -194,6 +194,9 @@ def manifest_for(listings, rules, id_key, *, reviewed=None, saved_assessments=No
             permissions['media'] = False
         if market == 'sold' and config.get('publish_sold_photos') is not True:
             permissions['media'] = False
+        for field in ('flip_potential', 'kitchen_type'):
+            if evidence.get('allow', {}).get(field) is False:
+                permissions[field] = False
         for field in ('derived', 'valuation', 'sold_comps', 'historical_projects'):
             if evidence.get('allow', {}).get(field) is not True:
                 permissions[field] = False

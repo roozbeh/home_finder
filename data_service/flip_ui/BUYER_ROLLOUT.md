@@ -33,3 +33,21 @@ docker-compose --env-file /mnt/extra500/flip_finder/buyer-public/compose.env \
 ```
 
 `BUYER_PRODUCTION_ENV_FILE` points to the protected buyer-only env file. `BUYER_PUBLISH_INPUT_DIR` points to the existing policy and opaque ID key. Verify the app on loopback, then verify search, listings, media, and authenticated admin access through HTTPS. Keep the Apache configuration backup and any previously verified Atlas application image available for rollback.
+
+### Public V3 filters
+
+The optional `public-v3.json` file in the existing publication input directory
+is the filter-only projection of the local published V3 snapshots. Run
+`bash ops/aws/publish_public_v3.sh` from the extraction host to publish saved
+results without invoking Gemma. Use `--refresh` with the existing local V3
+runtime to run the incremental refresh first. The public container needs no
+new credentials, Atlas grants, model files, or evidence photographs.
+
+Before activation, record each approved source and Internet Display mapping in
+the live MLS policy. The scoped grants `flip_potential` and `kitchen_type`
+must appear both in source `allow` and in the relevant
+`internet_display_values` arrays. Flip Potential also requires facts
+permission. Kitchen Type requires media permission and a current gallery
+matching the saved extraction. These grants only affect the two filters.
+The rank denominator remains the full V3 scored inventory. Missing
+observations remain searchable when their filters are cleared.

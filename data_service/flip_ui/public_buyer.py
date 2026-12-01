@@ -10,6 +10,7 @@ from pymongo.errors import PyMongoError
 from buyer_atlas import AtlasCatalog
 from buyer_media import fetch_mls_photo
 from buyer_property_types import PROPERTY_GROUPS, normalized, type_filter
+from buyer_v3 import FLIP_POTENTIAL, KITCHEN_TYPES
 SEARCH_FIELDS = ('city', 'market', 'min_price', 'max_price', 'beds', 'baths', 'property_type',
                  'min_sqft', 'min_lot', 'min_year', 'dom', 'reduced', 'auction', 'bank_owned',
                  'photos_only', 'photo_categories', 'purchase_recommendation', 'good_investment', 'page')
@@ -54,6 +55,15 @@ def search_parameters(args):
     for key in ('photo_categories', 'purchase_recommendation', 'good_investment'):
         if filters[key] not in ('', 'yes', 'no'):
             raise ValueError('Choose Any, Yes or No for each FlipFinder filter.')
+    potential = args.get('flip_potential', '')
+    if potential and potential not in FLIP_POTENTIAL:
+        raise ValueError('Choose an available Flip Potential band.')
+    kitchen_types = (args.getlist('kitchen_type') if hasattr(args, 'getlist') else
+                     [args['kitchen_type']] if 'kitchen_type' in args else [])
+    if len(kitchen_types) > len(KITCHEN_TYPES) or any(value not in KITCHEN_TYPES for value in kitchen_types):
+        raise ValueError('Choose the available Kitchen Types.')
+    filters['flip_potential'] = potential
+    filters['kitchen_type'] = list(dict.fromkeys(kitchen_types))
     filters['page'] = max(1, filters['page'] or 1)
     return filters
 
@@ -132,7 +142,8 @@ def register_public(app):
         return render_template('buyer_search.html', homes=homes, cities=cities, capabilities=capabilities,
                                count=count, filters=filters, error=error, page=page, query=query,
                                last_page=max(1, (count + 11) // 12), links=links, map_url=map_url,
-                               markets=MARKET_LABELS, property_groups=PROPERTY_GROUPS), 400 if error else 200
+                               markets=MARKET_LABELS, property_groups=PROPERTY_GROUPS,
+                               flip_potential=FLIP_POTENTIAL, kitchen_types=KITCHEN_TYPES), 400 if error else 200
 
     @bp.get('/homes/property-type-count')
     def property_type_count():

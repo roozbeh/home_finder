@@ -13,7 +13,8 @@ from pymongo import MongoClient
 from buyer_listing_facts import FACT_KEYS
 from buyer_live_feed import ACTIVE, BAY_COUNTY_QUERY, MAPPED, PHOTO_LABEL_PROJECTION, PROJECTION, manifest_for, publication_id
 from buyer_property_types import PROPERTY_GROUPS, normalized, type_filter
-from buyer_publish import expire_payload, project
+from buyer_publish import expire_payload, project, rights
+from buyer_v3 import V3_FILTERS, matches_v3, read_snapshot
 
 
 GALLERY_PROJECTION = {
@@ -84,7 +85,7 @@ def matches(home, filters):
 
 
 class AtlasCatalog:
-    def __init__(self, collection, config, id_key, asset_dir, *, clock=None):
+    def __init__(self, collection, config, id_key, asset_dir, *, clock=None, v3_path=None):
         if len(id_key) < 32:
             raise RuntimeError('Public Atlas access requires the existing public listing ID key')
         self.collection = collection
@@ -93,6 +94,7 @@ class AtlasCatalog:
         self.reviewed = config.get('reviewed_listings') or {}
         self.id_key = id_key
         self.asset_dir = asset_dir
+        self.v3_path = v3_path
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._resolve_id = lru_cache(maxsize=256)(self._find_identity)
 
@@ -104,7 +106,8 @@ class AtlasCatalog:
         config = json.loads(path.read_text())
         id_key = key.encode() if key else path.with_name('public-id-key').read_bytes().strip()
         client = MongoClient(uri, connect=False, serverSelectionTimeoutMS=8000)
-        return cls(client['mls']['mls_listings'], config, id_key, path.parent / 'media')
+        return cls(client['mls']['mls_listings'], config, id_key, path.parent / 'media',
+                   v3_path=path.with_name('public-v3.json'))
 
     def _eligible_candidates(self, market=None):
         branches = []
@@ -126,25 +129,32 @@ class AtlasCatalog:
             query['LIST_PRICE'] = {'$gt': 0}
         return query
 
-    def _homes(self, query, now, *, projection=DETAIL_PROJECTION, summary=False):
+    def _homes(self, query, now, *, projection=DETAIL_PROJECTION, summary=False, filters=None, v3=None):
         with self.collection.find(query, projection) as cursor:
             while batch := list(islice(cursor, 100)):
-                yield from self._project(batch, now, summary=summary)
+                yield from self._project(batch, now, summary=summary, filters=filters, v3=v3)
 
-    def _project(self, docs, now, *, summary=False):
+    def _project(self, docs, now, *, summary=False, filters=None, v3=None):
         manifest = manifest_for(
             docs, self.rules, self.id_key, now=now, live_inventory=True,
             reviewed=self.reviewed, summary=summary,
         )
         now_iso = now.isoformat()
+        kitchen = bool(filters and filters.get('kitchen_type'))
+        by_identity = {(doc.get('SOURCE_MLS'), doc.get('LISTING_ID')): doc for doc in docs} if kitchen else {}
         for row in manifest['homes']:
+            if filters:
+                document = by_identity.get((row['source'], row['credit']['mls_id']))
+                grants, _ = rights(manifest, row, now=now_iso)
+                if not matches_v3(v3, filters, grants, row, document):
+                    continue
             result, assets = project(manifest, row, self.asset_dir, now=now_iso)
             if result:
                 home, _ = result
                 # Keep the same public payload as the catalog reader.
                 yield expire_payload(home, now_iso), assets, row['credit']['mls_id']
 
-    def _summaries(self, filters, now, *, include_gallery=False, include_all_cities=False):
+    def _summaries(self, filters, now, *, include_gallery=False, include_all_cities=False, v3_filters=None, v3=None):
         market = filters.get('market', 'sale')
         query = self._eligible_candidates(market)
         if filters.get('city') and not include_all_cities:
@@ -152,9 +162,17 @@ class AtlasCatalog:
         projection = SEARCH_PROJECTION if include_gallery else {
             field: value for field, value in SEARCH_PROJECTION.items() if field not in GALLERY_PROJECTION
         }
-        for home, _, listing_id in self._homes(query, now, projection=projection, summary=True):
+        if v3_filters and v3_filters.get('kitchen_type'):
+            projection = {**projection, **GALLERY_PROJECTION, 'photo_gallery_fetched': 1}
+        for home, _, listing_id in self._homes(query, now, projection=projection, summary=True,
+                                                filters=v3_filters, v3=v3):
             if home['market'] == market:
                 yield home, listing_id
+
+    def _v3(self, filters):
+        if any(filters.get(field) for field in V3_FILTERS):
+            return filters, read_snapshot(self.v3_path) if self.v3_path else None
+        return None, None
 
     def search(self, mode, filters, page, size=12):
         if mode != 'approved':
@@ -163,8 +181,10 @@ class AtlasCatalog:
         cities = Counter()
         capabilities = [0, 0, 0, 0]
         matching = []
-        gallery_filter = bool(filters.get('photos_only') or filters.get('photo_categories'))
-        for home, listing_id in self._summaries(filters, now, include_gallery=gallery_filter, include_all_cities=True):
+        gallery_filter = bool(filters.get('photos_only') or filters.get('photo_categories') or filters.get('kitchen_type'))
+        v3_filters, v3 = self._v3(filters)
+        for home, listing_id in self._summaries(filters, now, include_gallery=gallery_filter, include_all_cities=True,
+                                                  v3_filters=v3_filters, v3=v3):
             cities[home.get('city')] += 1
             for index, field in enumerate(('days_on_market', 'reduced', 'auction', 'bank_owned')):
                 capabilities[index] += field in home
@@ -178,7 +198,7 @@ class AtlasCatalog:
             market = filters.get('market', 'sale')
             query = {**self._eligible_candidates(market), 'LISTING_ID': {'$in': [key for _, key in selected]}}
             current = {home['id']: home for home, _, _ in
-                       self._homes(query, now, projection=SEARCH_PROJECTION, summary=True)
+                       self._homes(query, now, projection=SEARCH_PROJECTION, summary=True, filters=v3_filters, v3=v3)
                        if home['market'] == market and matches(home, filters)}
             homes = [current[home['id']] for home in homes if home['id'] in current]
         return homes, sorted(cities.items(), key=lambda item: item[0] or ''), capabilities, len(matching)
@@ -186,7 +206,9 @@ class AtlasCatalog:
     def _matches(self, mode, filters, *, include_gallery=False):
         if mode == 'approved':
             gallery = include_gallery or filters.get('photos_only') or filters.get('photo_categories')
-            for home, _ in self._summaries(filters, self.clock(), include_gallery=gallery):
+            v3_filters, v3 = self._v3(filters)
+            for home, _ in self._summaries(filters, self.clock(), include_gallery=gallery,
+                                             v3_filters=v3_filters, v3=v3):
                 if matches(home, filters):
                     yield home
 
@@ -209,7 +231,7 @@ class AtlasCatalog:
                     return source, listing_id
         raise LookupError(public_id)
 
-    def _lookup(self, mode, public_id):
+    def _lookup(self, mode, public_id, *, filters=None, v3=None):
         if mode != 'approved' or not re.fullmatch(r'[0-9a-f]{32}', public_id):
             return None, []
         # An existing HMAC URL cannot be decoded. Only the identity is cached.
@@ -219,17 +241,21 @@ class AtlasCatalog:
         except LookupError:
             return None, []
         query = {**self._eligible_candidates(), 'SOURCE_MLS': source, 'LISTING_ID': listing_id}
-        doc = self.collection.find_one(query, DETAIL_PROJECTION)
+        projection = DETAIL_PROJECTION
+        if filters and filters.get('kitchen_type'):
+            projection = {**projection, 'photo_gallery_fetched': 1}
+        doc = self.collection.find_one(query, projection)
         if not doc:
             return None, []
-        home, assets, _ = next(self._project([doc], self.clock()), (None, [], None))
+        home, assets, _ = next(self._project([doc], self.clock(), filters=filters, v3=v3), (None, [], None))
         return home, assets
 
     def get(self, mode, public_id):
         return self._lookup(mode, public_id)[0]
 
     def map_home(self, mode, filters, public_id):
-        home = self.get(mode, public_id)
+        v3_filters, v3 = self._v3(filters)
+        home, _ = self._lookup(mode, public_id, filters=v3_filters, v3=v3)
         if home and 'coordinates' in home and home['market'] == filters.get('market', 'sale') and matches(home, filters):
             return home
         return None

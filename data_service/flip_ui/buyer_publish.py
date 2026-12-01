@@ -16,7 +16,8 @@ FIELDS = ('city', 'price', 'property_type', 'beds', 'baths', 'sqft', 'status', '
           'geolocation', 'media', 'public_remarks', 'credits', 'updated', 'days_on_market',
           'original_price', 'auction', 'bank_owned', 'ai', 'derived', 'valuation',
           'sold_comps', 'historical_projects', 'comments', 'sale_date', 'purchase_price',
-          'purchase_date', 'verified_costs', 'comp_matching', 'facts', 'sold_search')
+          'purchase_date', 'verified_costs', 'comp_matching', 'facts', 'sold_search',
+          'flip_potential', 'kitchen_type')
 
 
 def utcnow():
