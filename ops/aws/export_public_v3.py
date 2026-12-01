@@ -74,14 +74,18 @@ def authorized_projection(snapshot, policy):
 
 
 def write_snapshot(filename, data):
-    with NamedTemporaryFile(mode='w', dir=filename.parent, delete=False) as temp:
+    # The Ubuntu deployment host still uses Python 3.5 for the installer.
+    with NamedTemporaryFile(mode='w', dir=str(filename.parent), delete=False) as temp:
         try:
             json.dump(data, temp, separators=(',', ':'))
             temp.flush()
             os.fsync(temp.fileno())
-            os.replace(temp.name, filename)
+            os.replace(temp.name, str(filename))
         finally:
-            Path(temp.name).unlink(missing_ok=True)
+            try:
+                os.unlink(temp.name)
+            except FileNotFoundError:
+                pass
 
 
 def main():
