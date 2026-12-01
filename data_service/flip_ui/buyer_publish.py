@@ -175,7 +175,7 @@ def approved_evidence(manifest, row, feature):
     return {**result, 'expires': expires}
 
 
-def project(manifest, row, asset_dir, *, now=None):
+def project(manifest, row, asset_dir, *, now=None, search_summary=False):
     allow, expires = rights(manifest, row, now=now)
     market = row.get('market', 'sale')
     required = {'internet', 'price'} | ({'sold_search'} if market == 'sold' else set())
@@ -219,7 +219,7 @@ def project(manifest, row, asset_dir, *, now=None):
         return None, []
     address_ok = 'address' in allow and bool(row.get('address'))
     home['location'] = row['address'] if address_ok else home.get('city', 'Bay Area')
-    if address_ok and (locality := public_text(row.get('locality'))):
+    if not search_summary and address_ok and (locality := public_text(row.get('locality'))):
         home['locality'] = locality
     if not address_ok and home.get('facts'):
         for group, labels in (('Community and HOA', ('Community', 'Association name')),
@@ -231,11 +231,12 @@ def project(manifest, row, asset_dir, *, now=None):
         if (len(coordinates) == 2 and all(type(n) in (int, float) for n in coordinates)
                 and -90 <= coordinates[0] <= 90 and -180 <= coordinates[1] <= 180):
             home['coordinates'] = coordinates
-    if address_ok and 'public_remarks' in allow and row.get('reviewed_public_remarks') and row.get('remarks_dependency_free') is True:
+    if (not search_summary and address_ok and 'public_remarks' in allow
+            and row.get('reviewed_public_remarks') and row.get('remarks_dependency_free') is True):
         remarks = public_text(row['reviewed_public_remarks'], maxlength=6500)
         if remarks:
             home['remarks'] = remarks
-    if 'credits' in allow:
+    if not search_summary and 'credits' in allow:
         credit = row.get('credit', {})
         home['credit'] = {'source': str(credit.get('source', ''))}
         # Attribution can reveal a withheld address through another service.
@@ -244,7 +245,7 @@ def project(manifest, row, asset_dir, *, now=None):
             if isinstance(listing_id, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,31}', listing_id):
                 home['credit']['mls_id'] = listing_id
             home['credit'].update(listing_credit(credit))
-    if 'updated' in allow:
+    if not search_summary and 'updated' in allow:
         try:
             checked = datetime.fromisoformat(row['details_checked'])
             if checked.tzinfo is not None:
@@ -288,6 +289,8 @@ def project(manifest, row, asset_dir, *, now=None):
                 if category in CATEGORIES:
                     home.setdefault('photo_groups', {}).setdefault(CATEGORIES[category], []).append(media_id)
                 assets.append((home_id, media_id, data, mime))
+    if search_summary:
+        return (home, expires), assets
     subject = {**row, '_location_visible': address_ok and 'geolocation' in allow}
     if not subject['_location_visible']:
         subject.pop('coordinates', None)

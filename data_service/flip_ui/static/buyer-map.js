@@ -252,5 +252,5 @@
   mobile.addEventListener('change', event => {
     if (event.matches && results.dataset.layout === 'split') setLayout('list');
   });
-  setLayout(mobile.matches ? 'list' : 'split');
+  setLayout('list');
 })();

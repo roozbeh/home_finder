@@ -29,6 +29,27 @@ def _read_snapshot(path, inode, modified, size):
     return None
 
 
+def rank_cutoff(snapshot, potential):
+    return 1 + ((snapshot['population'] - 1) * int(potential)) // 100
+
+
+def candidate_identities(snapshot, filters):
+    """Preselect identities. Current MLS grants and gallery are checked after the read."""
+    potential = filters.get('flip_potential')
+    kitchens = filters.get('kitchen_type')
+    if snapshot is None or filters.get('market', 'sale') != 'sale':
+        return {}
+    cutoff = rank_cutoff(snapshot, potential) if potential else None
+    return {
+        source: ids for source, entries in snapshot['listings'].items()
+        if isinstance(entries, dict) and (ids := [
+            listing for listing, row in entries.items() if isinstance(row, dict)
+            and (cutoff is None or type(row.get('rank')) is int and 1 <= row['rank'] <= cutoff)
+            and (not kitchens or row.get('modernity') in kitchens)
+        ])
+    }
+
+
 def matches_v3(snapshot, filters, grants, row, document=None):
     potential = filters.get('flip_potential')
     kitchens = filters.get('kitchen_type')
@@ -42,8 +63,7 @@ def matches_v3(snapshot, filters, grants, row, document=None):
         return False
     if potential:
         rank = entry.get('rank')
-        population = snapshot['population']
-        cutoff = 1 + ((population - 1) * int(potential)) // 100
+        cutoff = rank_cutoff(snapshot, potential)
         if not {'flip_potential', 'facts'} <= grants or type(rank) is not int or not 1 <= rank <= cutoff:
             return False
     if kitchens:

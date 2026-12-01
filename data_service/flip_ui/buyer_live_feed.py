@@ -118,7 +118,7 @@ ACTIVE_STATUS_LABELS = {'ACTV': 'Active', 'NEW': 'New', 'BOMK': 'Back on market'
 
 
 def manifest_for(listings, rules, id_key, *, reviewed=None, saved_assessments=None, publish_operator_estimates=False, now=None, audit=None,
-                 live_inventory=False, summary=False):
+                 live_inventory=False, summary=False, include_gallery=True, search_summary=False):
     now = now or datetime.now(timezone.utc)
     source_rules = {name: config for name, config in rules.items()
                     if config.get('production_approved') is True}
@@ -203,13 +203,14 @@ def manifest_for(listings, rules, id_key, *, reviewed=None, saved_assessments=No
 
         row = {'source': source, 'market': market, 'status': 'Sold' if market == 'sold' else 'Active',
                'updated': refreshed.isoformat(),
-               'details_checked': permission_checked.isoformat(timespec='minutes'),
-               'listing_updated': listing_update_date(details.get('MODIFICATION_TIMESTAMP')),
                'id': publication_id(id_key, source, listing_id),
                'policy': {'basis': f'{source}: INTERNET_DISPLAY={display}',
                           'effective': max(refreshed, permission_checked).isoformat(), 'refresh_by': expires.isoformat(),
                           'allow': permissions},
                'credit': {'source': config.get('credit_name', source), 'mls_id': listing_id}}
+        if not search_summary:
+            row['details_checked'] = permission_checked.isoformat(timespec='minutes')
+            row['listing_updated'] = listing_update_date(details.get('MODIFICATION_TIMESTAMP'))
         if live_inventory:
             row['inventory_stale'] = market != 'sold' and now >= inventory_expires
             row['mls_status_label'] = ACTIVE_STATUS_LABELS.get(doc.get('RAW_STATUS'), 'Sold')
@@ -245,7 +246,7 @@ def manifest_for(listings, rules, id_key, *, reviewed=None, saved_assessments=No
         if all(type(doc.get(k)) in (int, float) and math.isfinite(doc[k])
                for k in ('LATITUDE', 'LONGITUDE')):
             row['coordinates'] = [doc['LATITUDE'], doc['LONGITUDE']]
-        if config.get('publish_source_photos') is True and permissions['media'] and permissions['address']:
+        if include_gallery and config.get('publish_source_photos') is True and permissions['media'] and permissions['address']:
             gallery = doc.get('photos')
             if not isinstance(gallery, list):
                 gallery = []

@@ -1,4 +1,5 @@
 """Public listing routes backed by the canonical Atlas inventory."""
+import gzip
 import os
 import re
 
@@ -160,10 +161,15 @@ def register_public(app):
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
         link_query = filter_query(filters, include_page=True)
-        return jsonify([
+        response = jsonify([
             {'point': point, 'label': label, 'price': price, 'url': listing_url(home_id, link_query)}
             for home_id, price, label, point in catalog.matching_locations(mode, filters)
         ])
+        response.vary.add('Accept-Encoding')
+        if response.calculate_content_length() >= 4096 and request.accept_encodings.best_match(('gzip', 'identity')) == 'gzip':
+            response.set_data(gzip.compress(response.get_data(), compresslevel=4))
+            response.headers['Content-Encoding'] = 'gzip'
+        return response
 
     @bp.get('/homes/<home_id>/map-preview')
     def map_preview(home_id):

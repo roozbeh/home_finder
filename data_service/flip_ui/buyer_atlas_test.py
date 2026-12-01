@@ -223,3 +223,26 @@ class AtlasBuyerTest(TestCase):
             self.assertEqual(self.client.get(endpoint).json, {'count': 1})
             self.listing['details']['INTERNET_SITES'] = 'No - No Sites'
             self.assertEqual(self.client.get(endpoint + '?flip_potential=10').json, {'count': 0})
+
+    def test_map_gzip_preserves_payload_and_cache_policy(self):
+        from gzip import decompress
+        import json
+
+        points = [(self.public_id, 100000 + number, "Menlo Park", [37.4, -122.2]) for number in range(100)]
+        with patch.object(self.catalog, 'matching_locations', return_value=points):
+            plain = self.client.get('/homes/map-data')
+            zipped = self.client.get('/homes/map-data', headers={'Accept-Encoding': 'gzip'})
+        self.assertNotIn('Content-Encoding', plain.headers)
+        self.assertEqual(zipped.headers['Content-Encoding'], 'gzip')
+        self.assertIn('Accept-Encoding', zipped.headers['Vary'])
+        self.assertIn('no-store', zipped.headers['Cache-Control'])
+        self.assertEqual(json.loads(decompress(zipped.data)), plain.json)
+        self.assertLess(len(zipped.data), len(plain.data))
+
+    def test_opaque_lookup_reuses_identity_but_rechecks_permissions(self):
+        with patch.object(self.collection, 'find', wraps=self.collection.find) as scan:
+            self.assertEqual(self.client.get(self.url).status_code, 200)
+            self.assertEqual(self.client.get(f'{self.url}/map-preview').status_code, 200)
+            self.listing['details']['INTERNET_SITES'] = 'No - No Sites'
+            self.assertEqual(self.client.get(self.url).status_code, 404)
+            self.assertEqual(scan.call_count, 1)
