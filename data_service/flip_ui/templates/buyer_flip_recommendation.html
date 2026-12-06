@@ -59,11 +59,15 @@
         <p class="investment-note">
           <span data-holding>{{ model.inputs.months }}-month hold</span>
           {% if model.preliminary %} · Preliminary recommendation{% endif %}
-          {% if model.quality %} · {{ model.quality }}{% endif %}
+          {% if model.market_based %} · Market-based screen{% endif %}
         </p>
-        {% if model.range %}
-        <p class="investment-note">Comparable resale range {{ money(model.range.low) }}–{{ money(model.range.high) }}</p>
+        {% if model.valuation_method or model.quality %}
+        <p class="investment-note">{{ model.valuation_method or 'Comparable sales' }}{% if model.quality %} · {{ model.quality }}{% if model.valuation_method %} confidence{% endif %}{% endif %}</p>
         {% endif %}
+        {% if model.range %}
+        <p class="investment-note">Estimated resale range {{ money(model.range.low) }}–{{ money(model.range.high) }}</p>
+        {% endif %}
+        {% if model.market_based %}<p class="investment-note">Renovation-specific ARV is unavailable.</p>{% endif %}
       </div>
     </div>
     <p class="investment-note flip-policy">The default underwriting budget starts at {{ money(model.minimum) }} before contingency. The general allowance is an underwriting assumption. Inspection costs may still be unresolved.</p>

@@ -14,7 +14,7 @@ INPUTS = (
 )
 COST_FIELDS = ('task', 'unit', 'low', 'base', 'high')
 PLANS = {'light': 'Light cosmetic refresh', 'standard': 'Standard flip renovation', 'major': 'Major renovation'}
-QUALITY = {'Strong comparable evidence', 'Limited comparable evidence', 'Insufficient comparable evidence'}
+QUALITY = {'Strong comparable evidence', 'Limited comparable evidence', 'Insufficient comparable evidence', 'High', 'Medium', 'Low', 'Very low'}
 
 
 def select(row, fields):
@@ -53,7 +53,9 @@ def projection(snapshot):
     for public_id, entry in snapshot['listings'].items():
         if not re.fullmatch(r'[0-9a-f]{32}', public_id):
             raise ValueError('Expected opaque publication IDs')
-        row = {**select(entry, ('gallery', 'subject', 'room_gallery', 'financial_version', 'arv_as_of', 'comps_count', 'kitchen_type')),
+        row = {**select(entry, ('gallery', 'subject', 'room_gallery', 'financial_version', 'arv_as_of', 'comps_count', 'kitchen_type',
+                                       'listing_identity', 'gallery_checked', 'valuation_method', 'valuation_kind',
+                                       'arv_limitation')),
                'inputs': select(entry['inputs'], INPUTS),
                'budget': {'partial': bool(entry['budget'].get('partial')),
                           'items': [cost(item) for item in entry['budget'].get('items', ())]},
@@ -62,6 +64,9 @@ def projection(snapshot):
         for key in ('arv_range', 'as_is_range'):
             if entry.get(key):
                 row[key] = select(entry[key], ('low', 'base', 'high'))
+        if isinstance(entry.get('underwriting'), dict):
+            row['underwriting'] = select(entry['underwriting'], ('offer', 'renovation', 'profit', 'roi', 'confidence',
+                                                                 'asking', 'minimum', 'target'))
         if entry.get('arv_quality') in QUALITY:
             row['arv_quality'] = entry['arv_quality']
         listings[public_id] = row

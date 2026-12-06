@@ -314,6 +314,8 @@ def recommendation_projection(investment, asking, *, minimum=UNDERWRITING_MINIMU
     return {'inputs': inputs, 'result': result, 'plan': default_plan, 'settings': settings,
             'minimum': minimum, 'allowances': ALLOWANCE_OPTIONS,
             'quality': investment.get('arv_quality'), 'range': arv,
+            'valuation_method': investment.get('valuation_method'),
+            'market_based': investment.get('valuation_kind') == 'market',
             'scenarios': REFERENCE_CASES if arv else (),
             'preliminary': bool(scope or not investment or investment.get('budget', {}).get('partial')
                                 or investment.get('arv_quality') != 'Strong comparable evidence')}

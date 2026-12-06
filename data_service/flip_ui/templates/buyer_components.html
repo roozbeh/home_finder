@@ -17,7 +17,15 @@
     {{ facts(home) }}
     {% if home.inventory_stale %}<p class="availability">{% if home.status %}{{ home.status }} · {% endif %}Inventory last checked <time datetime="{{ home.updated }}">{{ home.updated[:10] }}</time></p>{% endif %}
     {% set budget = home.scopes.budgets[0] if home.scopes and home.scopes.budgets else none %}
-    {% if budget and budget.low is not none %}
+    {% if home.investment_summary %}
+    {% set quote = home.investment_summary %}
+    <p class="availability"><strong>Recommended purchase price {{ money(quote.offer) }}</strong></p>
+    <p class="availability">Underwriting budget {{ money(quote.renovation) }} · {{ quote.confidence }} confidence</p>
+    <p class="availability">Profit at asking {{ '−' if quote.profit < 0 }}{{ money(quote.profit|abs) }} · ROI {{ '%.1f%%'|format(quote.roi * 100) }}</p>
+    {% elif home.investment_budget is number %}
+    <p class="availability">Underwriting budget {{ money(home.investment_budget) }}</p>
+    {% elif home.detailed_recommendation %}<p class="availability">View Flip Recommendation</p>
+    {% elif budget and budget.low is not none %}
     <p class="availability">{{ 'Partial scope' if home.scopes.partial else 'Renovation' }} · {{ money(budget.low) }}–{{ money(budget.high) }}</p>
     {% elif home.operator_renovation_estimate and home.operator_renovation_estimate.low is number %}
     <p class="availability">AI renovation estimate · {{ money(home.operator_renovation_estimate.low) }}–{{ money(home.operator_renovation_estimate.high) }}</p>

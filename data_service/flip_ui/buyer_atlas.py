@@ -10,10 +10,10 @@ import re
 
 from pymongo import MongoClient
 
-from buyer_investment import (investment_projection, published_investment, read_operator_snapshot, read_pilot_snapshot,
+from buyer_investment import (UNDERWRITING_MINIMUM, UNDERWRITING_TARGET, investment_projection, published_investment, read_operator_snapshot, read_pilot_snapshot,
                               recommendation_projection, room_gallery_fingerprint, score_card, subject_fingerprint)
 from buyer_listing_facts import FACT_KEYS
-from buyer_live_feed import ACTIVE, BAY_COUNTY_QUERY, MAPPED, PHOTO_LABEL_PROJECTION, PROJECTION, manifest_for, publication_id
+from buyer_live_feed import ACTIVE, BAY_COUNTY_QUERY, MAPPED, PHOTO_LABEL_PROJECTION, PROJECTION, manifest_for, publication_id, read_stamp
 from buyer_property_types import PROPERTY_GROUPS, normalized, type_filter
 from buyer_publish import expire_payload, project, rights
 from buyer_v3 import V3_FILTERS, candidate_identities, listing_entry, matches_v3, read_snapshot
@@ -157,7 +157,14 @@ class AtlasCatalog:
                                          recommendation=recommendation, pilot_path=pilot_path)
 
     def _investment_snapshot(self, pilot_path):
-        return read_pilot_snapshot(pilot_path) if pilot_path else read_operator_snapshot(self.operator_path)
+        return read_pilot_snapshot(pilot_path, limit=96_000_000) if pilot_path else read_operator_snapshot(self.operator_path)
+
+    def _quote(self, row):
+        quote = row.get('underwriting')
+        if (quote and quote.get('minimum') == self.underwriting.get('minimum', UNDERWRITING_MINIMUM)
+                and quote.get('target') == self.underwriting.get('target', UNDERWRITING_TARGET)):
+            return quote
+        return None
 
     def _project(self, docs, now, *, summary=False, filters=None, v3=None, include_gallery=True,
                  search_summary=False, investment=False, recommendation=False, pilot_path=None):
@@ -182,7 +189,17 @@ class AtlasCatalog:
                 home = expire_payload(result[0], now_iso)
                 if (investment or recommendation) and row['market'] == 'sale':
                     entry = listing_entry(v3, row['source'], row['credit']['mls_id']) if investment else {}
-                    has_pilot = snapshot and {'media', 'address'} <= grants and home['id'] in snapshot['listings']
+                    can_display = snapshot and {'media', 'address'} <= grants
+                    saved = snapshot['listings'].get(home['id'], {}) if can_display else {}
+                    has_pilot = bool(saved)
+                    quote = self._quote(saved)
+                    if search_summary and recommendation:
+                        current = (quote and saved['subject'] == subject_fingerprint(document)
+                                   and read_stamp(saved.get('gallery_checked')) ==
+                                   read_stamp(document.get('photo_gallery_fetched')))
+                        home['detailed_recommendation'] = bool(current and quote['offer'])
+                        yield home, assets, (row['source'], row['credit']['mls_id'])
+                        continue
                     stale = home.get('inventory_stale')
                     if has_pilot or not stale:
                         has_kitchen = entry.get('gallery') and {'kitchen_type', 'media', 'address'} <= grants
@@ -200,8 +217,14 @@ class AtlasCatalog:
                             if pilot:
                                 home['investment'] = pilot
                     if recommendation and home.get('investment'):
-                        result = self.recommendation(home)['result']
-                        home['detailed_recommendation'] = bool(result and result['offer'])
+                        if quote:
+                            home['investment_budget'] = quote['renovation']
+                            home['detailed_recommendation'] = bool(quote['offer'])
+                            if quote['offer'] and quote['asking'] == home['price']:
+                                home['investment_summary'] = quote
+                        else:
+                            result = self.recommendation(home)['result']
+                            home['detailed_recommendation'] = bool(result and result['offer'])
                 # Keep the same public payload as the catalog reader.
                 yield home, assets, (row['source'], row['credit']['mls_id'])
 
@@ -216,10 +239,17 @@ class AtlasCatalog:
         for public_id, row in (snapshot or {}).get('listings', {}).items():
             if not ((row.get('arv_range') or {}).get('base') or (row.get('inputs') or {}).get('resale')):
                 continue
-            try:
-                source, listing = self._resolve_id(public_id)
-            except LookupError:
+            quote = self._quote(row)
+            if quote and not quote['offer']:
                 continue
+            identity = row.get('listing_identity')
+            if identity and publication_id(self.id_key, *identity) == public_id:
+                source, listing = identity
+            else:
+                try:
+                    source, listing = self._resolve_id(public_id)
+                except LookupError:
+                    continue
             ids.setdefault(source, set()).add(listing)
         return ids
 
@@ -269,20 +299,27 @@ class AtlasCatalog:
                 v3_filters=v3_filters, v3=v3, pilot_path=pilot_path,
             ) if home.get('detailed_recommendation')}
         recommendation = choice == 'yes'
+        quoted = bool(recommendation and snapshot and not self.approved_sales
+                      and all(self._quote(row) for row in snapshot['listings'].values()))
         compact = not (recommendation or filters.get('good_investment'))
         if recommendation and snapshot:
-            projection = {**projection, **DETAIL_PROJECTION, 'photo_gallery_fetched': 1}
+            if quoted:
+                projection = {field: value for field, value in DETAIL_PROJECTION.items()
+                              if field not in GALLERY_PROJECTION and field != 'details.PUBLIC_REMARKS'}
+            else:
+                projection = DETAIL_PROJECTION
+            projection = {**projection, 'photo_gallery_fetched': 1}
         extra_facts = filters.get('property_type') or any(filters.get(key) is not None
             for key in ('beds', 'baths', 'min_sqft', 'min_lot', 'min_year'))
         if include_all_cities and compact and not include_gallery and not extra_facts:
             projection = LIST_PROJECTION
-        if v3_filters and v3_filters.get('kitchen_type'):
+        if (v3_filters and v3_filters.get('kitchen_type')) or (quoted and include_gallery):
             projection = {**projection, **GALLERY_PROJECTION, 'photo_gallery_fetched': 1}
         if compact:
             projection = {field: value for field, value in projection.items()
                           if field not in ('details.MODIFICATION_TIMESTAMP', 'CITY_STATE_ZIP')}
         for home, _, key in self._homes(query, now, projection=projection, summary=True,
-                                        filters=v3_filters, v3=v3, include_gallery=include_gallery, search_summary=compact,
+                                        filters=v3_filters, v3=v3, include_gallery=include_gallery, search_summary=compact or quoted,
                                         recommendation=recommendation, pilot_path=pilot_path):
             if home['market'] == market and home['id'] not in excluded:
                 yield home, key
@@ -330,8 +367,8 @@ class AtlasCatalog:
                 query['$or'] = [{**branch, 'LISTING_ID': {'$in': ids[branch['SOURCE_MLS']]}}
                                 for branch in query['$or'] if branch['SOURCE_MLS'] in ids]
             projection = SEARCH_PROJECTION
-            recommendation = bool(filters.get('purchase_recommendation'))
-            detailed_snapshot = recommendation and self._investment_snapshot(pilot_path)
+            detailed_snapshot = self._investment_snapshot(pilot_path)
+            recommendation = bool(detailed_snapshot or filters.get('purchase_recommendation'))
             if detailed_snapshot:
                 projection = DETAIL_PROJECTION
             if filters.get('kitchen_type') or detailed_snapshot:

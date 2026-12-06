@@ -57,3 +57,7 @@ observations remain searchable when their filters are cleared.
 The analysis worker publishes its saved results after a successful preview refresh when the analysis output directory has a `production-publish-host` file containing the production SSH destination. This is set once on the analysis workstation. The same hook runs after renovation or resale updates. Every completed refresh replaces the previous public snapshot atomically.
 
 The exporter sends Flip Finder's preliminary estimates, scenario inputs, and budget breakdown. It excludes comparable-sale records, original listing material and private evidence. Production reads the resulting `operator-investment.json` next to the MLS policy. Each request still checks the listing's public display grants and that the saved estimate matches the current listing facts and gallery. Search shows a recommendation only when the same calculator can produce a positive purchase price with the available resale estimate.
+
+### Offline valuation refresh
+
+Run `python -m valuation_backfill` in the existing investment worker environment to refresh the saved pilot and its chronological validation. After validation, run `python -m valuation_backfill --inventory --publish`. This reuses saved renovation assessments, persists each valuation as it finishes, and publishes in batches in V3 rank order. Repeating the command resumes the same dated run. The sales cache, coverage report, and publication destination stay in the existing private analysis output directory.

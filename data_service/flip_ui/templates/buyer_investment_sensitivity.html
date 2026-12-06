@@ -47,7 +47,7 @@
   {% if investment.arv_quality or investment.comp_rows %}
   <details>
     <summary>Comparable-sales evidence</summary>
-    <p>{{ investment.comps_count }} selected closed sales{% if investment.arv_as_of %} as of {{ investment.arv_as_of }}{% endif %}.</p>
+    <p>{{ investment.comps_count }} supporting closed sales{% if investment.arv_as_of %} as of {{ investment.arv_as_of }}{% endif %}.</p>
     {% if investment.arv_basis %}<p>{{ investment.arv_basis }}.</p>{% endif %}
     {% if investment.arv_limitation %}<p>{{ investment.arv_limitation }}</p>{% endif %}
     {% if investment.as_is_range %}

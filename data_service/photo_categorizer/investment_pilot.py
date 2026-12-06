@@ -450,7 +450,10 @@ def preview(record):
                     {k: line[k] for k in ('task', 'observation', 'unit', 'low', 'base', 'high', 'source')}
                     for line in budget['items']]}, options={k: v['inputs'] for k, v in record['scenarios'].items()},
                 intake={k: v['status'] for k, v in record['rooms'].items()}, hoa_basis=record['hoa_basis'],
-                comps_count=len(arv['comps']), arv_as_of=arv['as_of'], arv_limitation=arv.get('limitation'),
+                comps_count=arv.get('sample_size', len(arv['comps'])), arv_as_of=arv['as_of'], arv_limitation=arv.get('limitation'),
+                valuation_method=arv.get('method'), valuation_kind=arv.get('kind'),
+                underwriting=record.get('underwriting'), listing_identity=[record['source'], record['listing']],
+                gallery_checked=record['gallery_checked'].isoformat() if record.get('gallery_checked') else None,
                 arv_quality=arv.get('quality'), arv_range=arv.get('estimates'), arv_basis=arv.get('basis'),
                 as_is_range=(record.get('as_is') or {}).get('estimates'),
                 comp_rows=[{**{k: c.get(k) for k in ('sale_date', 'price', 'sqft', 'finish_basis', 'reason')},
@@ -486,11 +489,11 @@ def preview(record):
     return projection
 
 
-def write_preview(run, records, path):
+def write_preview(run, records, path, *, publish=True):
     snapshot = {'version': 1, 'run': run, 'listings': {r['_id']: preview(r) for r in records}}
     atomic_write(path, lambda handle: handle.write(json.dumps(snapshot, separators=(',', ':')).encode()))
     publish_host = path.with_name('production-publish-host')
-    if publish_host.is_file():
+    if publish and publish_host.is_file():
         publisher = Path(__file__).resolve().parents[2] / 'ops/aws/export_operator_investment.py'
         subprocess.run([sys.executable, str(publisher), str(path), '--destination',
                         publish_host.read_text().strip()], check=True)

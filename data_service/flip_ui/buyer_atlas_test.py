@@ -225,6 +225,35 @@ class AtlasBuyerTest(TestCase):
             assert self.client.get('/homes/property-type-count' + query).json == {'count': 0}
             assert self.client.get(f'{self.url}/map-preview' + query).status_code == 404
 
+    def test_search_uses_precomputed_market_quote_without_financial_recalculation(self):
+        from buyer_atlas import DETAIL_PROJECTION
+        from buyer_investment import DEFAULTS, VERSION, room_gallery_fingerprint, subject_fingerprint
+        from kitchen_v3_evidence import gallery_fingerprint
+        from ops.aws.export_operator_investment import projection
+
+        self.listing.update(_updated_at=NOW, details_fetched=NOW, photo_gallery_fetched=NOW)
+        doc = self.collection.find_one({'LISTING_ID': self.listing['LISTING_ID']},
+                                       {**DETAIL_PROJECTION, 'photo_gallery_fetched': 1})
+        gallery = gallery_fingerprint(doc)
+        row = dict(gallery=gallery, room_gallery=room_gallery_fingerprint(doc, gallery),
+                   gallery_checked=NOW.isoformat(), listing_identity=['MLSLISTINGS', self.listing['LISTING_ID']],
+                   subject=subject_fingerprint(doc), financial_version=VERSION,
+                   inputs={**DEFAULTS, 'resale': 1_400_000, 'renovation': None, 'hoa_monthly': 0},
+                   budget={'partial': True, 'items': []}, valuation_method='General comparable sales',
+                   valuation_kind='market', arv_quality='Low',
+                   underwriting={'asking': 998000, 'minimum': 100000, 'target': 50000,
+                                 'offer': 1010000, 'renovation': 100000, 'profit': 52000,
+                                 'roi': .05, 'confidence': 'Low'})
+        with TemporaryDirectory() as temp:
+            self.catalog.operator_path = Path(temp) / 'operator-investment.json'
+            self.catalog.operator_path.write_text(json.dumps(projection({'version': 1, 'listings': {self.public_id: row}})))
+            with patch.object(self.catalog, 'recommendation', side_effect=AssertionError('No financial request-time calculation')):
+                page = self.client.get('/homes?purchase_recommendation=yes&photos_only=1')
+                assert b'Recommended purchase price $1,010,000' in page.data
+                assert b'Underwriting budget $100,000' in page.data
+                assert b'Low confidence' in page.data
+                assert self.client.get('/homes/property-type-count?purchase_recommendation=yes').json == {'count': 1}
+
     def test_operator_publication_is_automatic_and_still_checks_mls_display(self):
         from buyer_atlas import DETAIL_PROJECTION
         from buyer_investment import DEFAULTS, VERSION, room_gallery_fingerprint, subject_fingerprint
