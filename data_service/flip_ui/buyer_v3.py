@@ -17,6 +17,12 @@ def read_snapshot(path):
         return None
 
 
+def listing_entry(snapshot, source, listing):
+    origin = snapshot['listings'].get(source) if snapshot else None
+    entry = origin.get(listing) if isinstance(origin, dict) else None
+    return entry if isinstance(entry, dict) else {}
+
+
 @lru_cache(maxsize=4)
 def _read_snapshot(path, inode, modified, size):
     try:
@@ -57,9 +63,8 @@ def matches_v3(snapshot, filters, grants, row, document=None):
         return True
     if row.get('market') != 'sale' or snapshot is None:
         return False
-    origin = snapshot['listings'].get(row['source'])
-    entry = origin.get(row['credit']['mls_id']) if isinstance(origin, dict) else None
-    if not isinstance(entry, dict):
+    entry = listing_entry(snapshot, row['source'], row['credit']['mls_id'])
+    if not entry:
         return False
     if potential:
         rank = entry.get('rank')

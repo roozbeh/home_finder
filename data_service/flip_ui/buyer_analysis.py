@@ -177,32 +177,47 @@ UNKNOWN_FEES = (
 )
 
 
-def purchase_scenario(asking, resale, renovation_low, renovation_high, target=0, assumptions=None):
+def acquisition_rates(months, rate, financed, points, annual_tax, purchase_fee):
+    financing = financed * (rate * months / 12 + points)
+    tax = annual_tax * months / 12
+    return financing, tax, 1 + purchase_fee + financing + tax
+
+
+def purchase_scenario(asking, resale, renovation_low, renovation_high, target=0, assumptions=None, *,
+                      ceiling_rounding=ROUND_HALF_UP):
     """Reconcile a scenario against its cost ledger with explicit unpriced items."""
     assumptions = assumptions or {}
     asking, resale = decimal(asking), decimal(resale)
     low, high, target = map(decimal, (renovation_low, renovation_high, target))
     months = decimal(assumptions.get('months', 10))
-    finance = decimal(assumptions.get('annual_interest', '.10')) * months / 12
-    tax = decimal(assumptions.get('annual_tax', '.011')) * months / 12
+    rate = decimal(assumptions.get('annual_interest', '.10'))
+    financed = decimal(assumptions.get('loan_fraction', 1))
+    points = decimal(assumptions.get('loan_points', 0))
     buy = decimal(assumptions.get('purchase_fee', '.01'))
     sell = decimal(assumptions.get('sale_fee', '.065'))
+    finance, tax, multiple = acquisition_rates(
+        months, rate, financed, points, decimal(assumptions.get('annual_tax', '.011')), buy)
     work = (low + high) / 2
+    allowance = decimal(assumptions.get('additional_renovation', 0))
     if not (asking > 0 and resale > 0 and 0 <= low <= high and target >= 0 and months > 0
-            and min(finance, tax, buy) >= 0 and 0 <= sell < 1):
+            and min(rate, points, tax, buy, allowance) >= 0 and 0 <= financed <= 1 and 0 <= sell < 1):
         raise ValueError('Scenario inputs are invalid')
     ledger = []
     for label, category, amount, basis in (
         ('Asking price', 'Purchase', asking, 'Published asking price'),
         ('Purchase closing bundle', 'Purchase', asking * buy, f'{buy * 100:g}% of purchase'),
         ('Acquisition loan interest', 'Financing', asking * finance,
-         f'{decimal(assumptions.get("annual_interest", ".10")) * 100:g}% annual simple interest on full purchase price, {months:g} months'),
+         f'{rate * 100:g}% annual simple interest on {financed * 100:g}% of purchase, '
+         f'{months:g} months, plus {points * 100:g}% in loan points'),
         ('Property tax', 'Hold', asking * tax,
          f'{decimal(assumptions.get("annual_tax", ".011")) * 100:g}% annual tax on purchase price, {months:g} months'),
         ('Selected renovation work', 'Renovation', work, 'Midpoint of the selected scope'),
         ('Resale closing bundle', 'Resale', resale * sell, f'{sell * 100:g}% of resale'),
     ):
         ledger.append(dict(label=label, category=category, amount=money(amount), basis=basis))
+    if 'additional_renovation' in assumptions:
+        ledger.append(dict(label='Additional renovation allowance', category='Renovation',
+                           amount=money(allowance), basis='User-selected sensitivity assumption'))
     extras = assumptions.get('extras', {})
     extra_total = Decimal(0)
     for label, category in UNKNOWN_FEES:
@@ -220,18 +235,23 @@ def purchase_scenario(asking, resale, renovation_low, renovation_high, target=0,
             basis = 'Separate scenario input'
         ledger.append(dict(label=label, category=category,
                            amount=money(amount) if amount is not None else None, basis=basis))
-    multiple = 1 + buy + finance + tax
-    available = resale * (1 - sell) - work - extra_total
+    available = resale * (1 - sell) - work - allowance - extra_total
     net_at_asking = available - asking * multiple
     displayed_cost = sum(line['amount'] or 0 for line in ledger)
     reconciled_cost = money(resale - net_at_asking)
     if displayed_cost != reconciled_cost:
         ledger.append(dict(label='Whole-dollar rounding', category='Settlement',
                            amount=reconciled_cost - displayed_cost, basis='Reconciles rounded ledger entries'))
+
+    def ceiling(value):
+        # Pilot bids round downward so a whole-dollar offer preserves the requested profit.
+        return int((value / multiple).quantize(Decimal('1'), rounding=ceiling_rounding))
+
     return dict(
         version='buyer-ledger-1', resale=money(resale), renovation=money(work), asking=money(asking),
-        result=money(net_at_asking), total_cost=reconciled_cost, break_even=money(available / multiple),
-        target=money(target), target_offer=money((available - target) / multiple), ledger=ledger,
+        result=money(net_at_asking), total_cost=reconciled_cost, break_even=ceiling(available),
+        roi=float(net_at_asking / (resale - net_at_asking)),
+        target=money(target), target_offer=ceiling(available - target), ledger=ledger,
         incomplete=any(line['basis'] == 'Unknown' for line in ledger),
     )
 
@@ -382,8 +402,10 @@ def saved_flip_breakdown(assessment, asking):
             or not 0 < resale_low <= resale <= resale_high or high < low):
         return None
 
+    finance, tax, multiple = acquisition_rates(10, .10, 1, 0, .011, .01)
+
     def ceiling(repairs, resale_value):
-        return (resale_value * .935 - repairs - hoa * 10) / 1.1025
+        return (resale_value * .935 - repairs - hoa * 10) / multiple
 
     repairs = (low + high) / 2
     offer = ceiling(repairs, resale)
@@ -393,8 +415,8 @@ def saved_flip_breakdown(assessment, asking):
     return {'offer': offer, 'low': lower, 'high': ceiling(low, resale_high),
             'gap': float(asking or 0) - offer,
             'lines': [('Property purchased', -offer), ('Purchase closing costs', -offer * .01),
-                      ('Renovations', -repairs), ('Cost of money', -offer * .1 * 10 / 12),
-                      ('Property tax', -offer * .011 * 10 / 12), ('HOA carrying cost', -hoa * 10),
+                      ('Renovations', -repairs), ('Cost of money', -offer * finance),
+                      ('Property tax', -offer * tax), ('HOA carrying cost', -hoa * 10),
                       ('Sale closing costs', -resale * .065), ('Expected resale', resale), ('Estimated result', 0)]}
 
 

@@ -1,0 +1,331 @@
+{
+  "version": "bay-area-pilot-2026-12-01.1",
+  "geography": "San Francisco Bay Area",
+  "source": "Provisional internal pilot allowance. Verify with local contractor bids.",
+  "updated": "2026-12-01",
+  "verified": false,
+  "assumptions": "Typical labor and midrange materials for one existing room or a limited scope. Permits, abatement, structural changes and contingency are separate.",
+  "references": {
+    "replace_countertops": {
+      "name": "Barcci Builders installed engineered quartz guide",
+      "url": "https://www.barccibuilders.com/blog/best-kitchen-countertops-2026-quartzite-dekton-marble",
+      "basis": "$65–$130 per sq ft applied to a 50 sq ft planning allowance",
+      "last_checked": "2026-12-01"
+    },
+    "replace_flooring": {
+      "name": "CRBA installed luxury vinyl plank guide",
+      "url": "https://www.constructionremodelinginbayarea.com/services/flooring-installation/",
+      "basis": "$9–$15 per sq ft applied to a 250 sq ft planning allowance",
+      "last_checked": "2026-12-01"
+    },
+    "refinish_hardwood": {
+      "name": "CRBA hardwood refinishing guide",
+      "url": "https://www.constructionremodelinginbayarea.com/services/flooring-installation/",
+      "basis": "$4–$8 per sq ft applied to a 250 sq ft planning allowance; confirm suitability",
+      "last_checked": "2026-12-01"
+    },
+    "replace_vanity": {
+      "name": "Groundwork Construction, retained November 22 price book",
+      "url": "https://groundworkconstructionco.com/small-bathroom-remodels-santa-clara/",
+      "basis": "Legacy single-vanity range, current reference unavailable",
+      "last_checked": null
+    }
+  },
+  "tasks": {
+    "paint_cabinets": ["Paint existing cabinets", "kitchen", "kitchen", 3200, 5200, 8000],
+    "replace_cabinets": ["Replace cabinets", "kitchen", "kitchen", 9500, 15500, 24000],
+    "replace_cabinet_hardware": ["Replace cabinet hardware", "kitchen", "kitchen", 250, 550, 1000],
+    "replace_countertops": ["Replace countertops", "kitchen", "50 sq ft allowance", 3250, 4875, 6500],
+    "install_backsplash": ["Update backsplash", "kitchen", "kitchen", 1100, 1900, 3200],
+    "replace_appliances": ["Update appliance package", "kitchen", "kitchen", 2800, 5000, 8500],
+    "full_kitchen": ["Full kitchen renovation", "kitchen", "kitchen", 30000, 49000, 78000],
+    "replace_vanity": ["Replace vanity", "bathroom", "vanity", 945, 2243, 3540],
+    "replace_bath_fixtures": ["Update bathroom fixtures", "bathroom", "bathroom", 450, 950, 1800],
+    "cosmetic_bath": ["Cosmetic bathroom renovation", "bathroom", "bathroom", 2800, 5200, 8500],
+    "full_bath": ["Full bathroom renovation", "bathroom", "bathroom", 14000, 23000, 36000],
+    "replace_flooring": ["Replace flooring", "interior", "250 sq ft allowance", 2250, 3000, 3750],
+    "refinish_hardwood": ["Refinish existing hardwood", "interior", "250 sq ft allowance", 1000, 1500, 2000],
+    "paint_interior": ["Paint interior surfaces", "interior", "one-room allowance", 800, 1450, 2500],
+    "replace_lighting": ["Update lighting and fixtures", "interior", "limited fixture allowance", 400, 950, 1900],
+    "paint_exterior": ["Paint exterior", "exterior", "house allowance", 4500, 7800, 13000],
+    "refresh_landscape": ["Refresh landscaping", "exterior", "limited-yard allowance", 1200, 2900, 6600]
+  },
+  "property_scope": {
+    "version": "bay-area-property-scope-2026-12-04.1",
+    "geography": "San Francisco Bay Area",
+    "updated": "2026-12-04",
+    "verified": false,
+    "assumptions": "Direct trades include labor and materials. Bounded removal is in replacement packages. Shared cleanup and project coordination are separate. Review scope and quotes for overlap. Permits depend on jurisdiction and job. No hidden work is priced.",
+    "references": {
+      "flooring": "https://www.constructionremodelinginbayarea.com/services/flooring-installation/",
+      "bath_context": "https://www.barccibuilders.com/services/bathroom-renovation",
+      "kitchen_context": "https://www.barccibuilders.com/blog/kitchen-remodel-cost-breakdown-bay-area-2026",
+      "permit_context": "https://www.ssf.net/files/assets/public/v/1/finance/documents/7.28.2025-ssf-master-fee-schedule-fy-2025-26-adopted.pdf"
+    },
+    "rates": {
+      "cabinet_tuneup": {
+        "label": "Cabinet tune-up and hardware",
+        "unit": "kitchen",
+        "rates": [
+          300,
+          700,
+          1500
+        ],
+        "inclusions": "Tighten, repair minor hardware and replace where warranted",
+        "bundle": false,
+        "removal": false,
+        "permit": false,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "kitchen_finish_refresh": {
+        "label": "Kitchen finish refresh",
+        "unit": "kitchen",
+        "rates": [
+          4800,
+          9500,
+          16500
+        ],
+        "inclusions": "Retain cabinet boxes and layout. Allow finish work, backsplash and selected hardware or counter work",
+        "bundle": true,
+        "removal": false,
+        "permit": false,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "kitchen_in_place_renewal": {
+        "label": "Kitchen renewal in existing layout",
+        "unit": "kitchen",
+        "rates": [
+          26500,
+          42500,
+          68000
+        ],
+        "inclusions": "Direct trade labor, materials and removal for cabinetry, counters, backsplash and appliance allowance. Excludes structural changes",
+        "bundle": true,
+        "removal": true,
+        "permit": true,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "bath_sealant": {
+        "label": "Localized bath grout and sealant",
+        "unit": "bathroom",
+        "rates": [
+          250,
+          550,
+          1100
+        ],
+        "inclusions": "Clean and reseal a visible small area. Excludes moisture repair",
+        "bundle": false,
+        "removal": false,
+        "permit": false,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "powder_refresh": {
+        "label": "Powder-room finish refresh",
+        "unit": "powder room",
+        "rates": [700, 1500, 3000],
+        "inclusions": "Optional paint, hardware and selected exposed fixture work. Retains current tile and layout.",
+        "bundle": true,
+        "removal": false,
+        "permit": false,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "bath_finish_refresh": {
+        "label": "Bathroom fixture and finish refresh",
+        "unit": "bathroom",
+        "rates": [
+          2600,
+          4900,
+          8500
+        ],
+        "inclusions": "Retain tub and tile. Allow vanity, exposed fixtures, small surface work and finish labor",
+        "bundle": true,
+        "removal": false,
+        "permit": false,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "bath_in_place_renewal": {
+        "label": "Bathroom renewal in existing layout",
+        "unit": "bathroom",
+        "rates": [
+          15500,
+          26500,
+          43000
+        ],
+        "inclusions": "Direct trade labor and materials for removal, tile, vanity and fixtures. Verify waterproofing and permits",
+        "bundle": true,
+        "removal": true,
+        "permit": true,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "fixture_plumbing": {
+        "label": "Replace one exposed plumbing fixture",
+        "unit": "fixture",
+        "rates": [
+          300,
+          650,
+          1300
+        ],
+        "inclusions": "Fixture material and installed labor. Excludes concealed supply or drain work",
+        "bundle": false,
+        "removal": false,
+        "permit": true,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "floor_recoat": {
+        "label": "Recoat or refinish eligible existing floors",
+        "unit": "sq ft",
+        "rates": [
+          4,
+          6,
+          8
+        ],
+        "inclusions": "Installed labor and finish. Confirm actual material, condition and eligible area",
+        "bundle": true,
+        "removal": false,
+        "permit": false,
+        "source": "CRBA installed hardwood refinishing benchmark"
+      },
+      "floor_lvp": {
+        "label": "Replace floor finish with LVP",
+        "unit": "sq ft",
+        "rates": [
+          9,
+          12,
+          15
+        ],
+        "inclusions": "Installed labor and LVP material. Verify leveling, thresholds and removal quantities",
+        "bundle": true,
+        "removal": true,
+        "permit": false,
+        "source": "CRBA installed vinyl plank benchmark"
+      },
+      "interior_touchup": {
+        "label": "Targeted interior paint, patch and trim",
+        "unit": "sq ft living-area proxy",
+        "rates": [
+          2,
+          3.5,
+          6
+        ],
+        "inclusions": "Local patch, repaint and minor trim. Excludes material drywall replacement",
+        "bundle": true,
+        "removal": false,
+        "permit": false,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "interior_repaint": {
+        "label": "Interior repaint and minor surface preparation",
+        "unit": "sq ft living-area proxy",
+        "rates": [
+          3,
+          5,
+          8
+        ],
+        "inclusions": "Walls and trim with labor, paint and light patching. Materials and labor combined",
+        "bundle": true,
+        "removal": false,
+        "permit": false,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "fixture_lighting": {
+        "label": "Replace visible light fixtures in place",
+        "unit": "fixture",
+        "rates": [
+          200,
+          400,
+          750
+        ],
+        "inclusions": "Fixture materials and trade labor. Existing locations only",
+        "bundle": true,
+        "removal": false,
+        "permit": true,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "opening_service": {
+        "label": "Service one visible door or window",
+        "unit": "opening",
+        "rates": [
+          250,
+          650,
+          1300
+        ],
+        "inclusions": "Clean, adjust or replace accessible hardware and seals. Excludes framing repairs",
+        "bundle": false,
+        "removal": false,
+        "permit": false,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "opening_replacement": {
+        "label": "Replace one visible window or door",
+        "unit": "opening",
+        "rates": [
+          1200,
+          2300,
+          4200
+        ],
+        "inclusions": "Replace in existing opening. Verify dimensions, safety and energy requirements",
+        "bundle": true,
+        "removal": true,
+        "permit": true,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "exterior_tidy": {
+        "label": "Exterior and yard cleanup",
+        "unit": "project",
+        "rates": [
+          900,
+          2000,
+          4400
+        ],
+        "inclusions": "Limited cleanup, trim and touch-up at observed areas",
+        "bundle": true,
+        "removal": false,
+        "permit": false,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      },
+      "exterior_finish": {
+        "label": "Exterior finish and landscape refresh",
+        "unit": "project",
+        "rates": [
+          4200,
+          8500,
+          14500
+        ],
+        "inclusions": "Accessible surface prep, paint, trim and landscape labor and materials. Verify siding condition",
+        "bundle": true,
+        "removal": false,
+        "permit": false,
+        "source": "Bay Area pilot planning allowance · contractor quote required"
+      }
+    },
+    "project_costs": {
+      "disposal": {
+        "label": "Site protection, shared cleanup and haul-away",
+        "source": "Bay Area pilot planning allowance",
+        "rates": [
+          650,
+          1200,
+          2300
+        ]
+      },
+      "coordination": {
+        "label": "General contractor coordination and overhead",
+        "source": "Provisional pilot percentage of direct trade cost",
+        "rates": [
+          0.08,
+          0.12,
+          0.18
+        ]
+      },
+      "permits": {
+        "label": "Permit and plan-check allowance",
+        "source": "Provisional allowance · jurisdiction and scope must be verified",
+        "rates": [
+          800,
+          1800,
+          4500
+        ]
+      }
+    }
+  }
+}

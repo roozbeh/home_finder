@@ -10,11 +10,14 @@ import re
 
 from pymongo import MongoClient
 
+from buyer_investment import (investment_projection, published_investment, read_operator_snapshot, read_pilot_snapshot,
+                              recommendation_projection, room_gallery_fingerprint, score_card, subject_fingerprint)
 from buyer_listing_facts import FACT_KEYS
 from buyer_live_feed import ACTIVE, BAY_COUNTY_QUERY, MAPPED, PHOTO_LABEL_PROJECTION, PROJECTION, manifest_for, publication_id
 from buyer_property_types import PROPERTY_GROUPS, normalized, type_filter
 from buyer_publish import expire_payload, project, rights
-from buyer_v3 import V3_FILTERS, candidate_identities, matches_v3, read_snapshot
+from buyer_v3 import V3_FILTERS, candidate_identities, listing_entry, matches_v3, read_snapshot
+from kitchen_v3_evidence import gallery_fingerprint
 
 
 GALLERY_PROJECTION = {
@@ -83,7 +86,7 @@ def matches(home, filters):
                         ('auction', 'auction'), ('bank_owned', 'bank_owned')):
         if filters.get(name) and not home.get(field):
             return False
-    for name, field in (('photo_categories', 'photo_groups'), ('purchase_recommendation', 'recommendation')):
+    for name, field in (('photo_categories', 'photo_groups'), ('purchase_recommendation', 'detailed_recommendation')):
         if (choice := filters.get(name)) and bool(home.get(field)) != (choice == 'yes'):
             return False
     if choice := filters.get('good_investment'):
@@ -94,16 +97,19 @@ def matches(home, filters):
 
 
 class AtlasCatalog:
-    def __init__(self, collection, config, id_key, asset_dir, *, clock=None, v3_path=None):
+    def __init__(self, collection, config, id_key, asset_dir, *, clock=None, v3_path=None, operator_path=None):
         if len(id_key) < 32:
             raise RuntimeError('Public Atlas access requires the existing public listing ID key')
         self.collection = collection
         self.rules = {name: rule for name, rule in config['sources'].items()
                       if rule.get('production_approved') is True}
         self.reviewed = config.get('reviewed_listings') or {}
+        self.approved_sales = config.get('sales') or []
+        self.underwriting = {}
         self.id_key = id_key
         self.asset_dir = asset_dir
         self.v3_path = v3_path
+        self.operator_path = operator_path
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._identities = {}
         self._identity_lock = Lock()
@@ -117,7 +123,7 @@ class AtlasCatalog:
         id_key = key.encode() if key else path.with_name('public-id-key').read_bytes().strip()
         client = MongoClient(uri, connect=False, serverSelectionTimeoutMS=8000)
         return cls(client['mls']['mls_listings'], config, id_key, path.parent / 'media',
-                   v3_path=path.with_name('public-v3.json'))
+                   v3_path=path.with_name('public-v3.json'), operator_path=path.with_name('operator-investment.json'))
 
     def _eligible_candidates(self, market=None):
         branches = []
@@ -139,33 +145,85 @@ class AtlasCatalog:
             query['LIST_PRICE'] = {'$gt': 0}
         return query
 
-    def _homes(self, query, now, *, projection=DETAIL_PROJECTION, summary=False, filters=None, v3=None, include_gallery=True, search_summary=False):
+    def recommendation(self, home):
+        return recommendation_projection(home.get('investment') or {}, home['price'], **self.underwriting)
+
+    def _homes(self, query, now, *, projection=DETAIL_PROJECTION, summary=False, filters=None, v3=None,
+               include_gallery=True, search_summary=False, recommendation=False, pilot_path=None):
         with self.collection.find(query, projection) as cursor:
             while batch := list(islice(cursor, 100)):
                 yield from self._project(batch, now, summary=summary, filters=filters, v3=v3,
-                                         include_gallery=include_gallery, search_summary=search_summary)
+                                         include_gallery=include_gallery, search_summary=search_summary,
+                                         recommendation=recommendation, pilot_path=pilot_path)
 
-    def _project(self, docs, now, *, summary=False, filters=None, v3=None, include_gallery=True, search_summary=False):
+    def _investment_snapshot(self, pilot_path):
+        return read_pilot_snapshot(pilot_path) if pilot_path else read_operator_snapshot(self.operator_path)
+
+    def _project(self, docs, now, *, summary=False, filters=None, v3=None, include_gallery=True,
+                 search_summary=False, investment=False, recommendation=False, pilot_path=None):
         manifest = manifest_for(
             docs, self.rules, self.id_key, now=now, live_inventory=True,
             reviewed=self.reviewed, summary=summary, include_gallery=include_gallery, search_summary=search_summary,
         )
+        if not search_summary:
+            manifest['sales'] = self.approved_sales
         now_iso = now.isoformat()
+        snapshot = self._investment_snapshot(pilot_path) if investment or recommendation else None
         kitchen = bool(filters and filters.get('kitchen_type'))
-        by_identity = {(doc.get('SOURCE_MLS'), doc.get('LISTING_ID')): doc for doc in docs} if kitchen else {}
+        by_identity = {(doc.get('SOURCE_MLS'), doc.get('LISTING_ID')): doc for doc in docs} if kitchen or investment or snapshot else {}
         for row in manifest['homes']:
-            if filters:
+            if filters or investment or recommendation:
                 document = by_identity.get((row['source'], row['credit']['mls_id']))
                 grants, _ = rights(manifest, row, now=now_iso)
-                if not matches_v3(v3, filters, grants, row, document):
+                if filters and not matches_v3(v3, filters, grants, row, document):
                     continue
             result, assets = project(manifest, row, self.asset_dir, now=now_iso, search_summary=search_summary)
             if result:
-                home, _ = result
+                home = expire_payload(result[0], now_iso)
+                if (investment or recommendation) and row['market'] == 'sale':
+                    entry = listing_entry(v3, row['source'], row['credit']['mls_id']) if investment else {}
+                    has_pilot = snapshot and {'media', 'address'} <= grants and home['id'] in snapshot['listings']
+                    stale = home.get('inventory_stale')
+                    if has_pilot or not stale:
+                        has_kitchen = entry.get('gallery') and {'kitchen_type', 'media', 'address'} <= grants
+                        gallery = gallery_fingerprint(document) if has_pilot or has_kitchen else None
+                        if investment:
+                            home['flip_score'] = score_card(v3, row['source'], row['credit']['mls_id'], grants, gallery)
+                            if stale and v3 and home['flip_score']:
+                                home['flip_score']['snapshot_date'] = (v3.get('as_of') or '')[:10]
+                        if not stale:
+                            home['investment'] = published_investment(home)
+                        if has_pilot:
+                            pilot = investment_projection(
+                                snapshot, home, gallery, subject_fingerprint(document),
+                                room_gallery_fingerprint(document, gallery))
+                            if pilot:
+                                home['investment'] = pilot
+                    if recommendation and home.get('investment'):
+                        result = self.recommendation(home)['result']
+                        home['detailed_recommendation'] = bool(result and result['offer'])
                 # Keep the same public payload as the catalog reader.
-                yield expire_payload(home, now_iso), assets, (row['source'], row['credit']['mls_id'])
+                yield home, assets, (row['source'], row['credit']['mls_id'])
 
-    def _search_candidates(self, filters, *, include_all_cities=False, v3_filters=None, v3=None):
+    def _recommendation_candidates(self, pilot_path):
+        ids = {}
+        if self.approved_sales:
+            for identity, approved in self.reviewed.items():
+                source, sep, listing = identity.partition(':')
+                if sep and approved.get('cost_items'):
+                    ids.setdefault(source, set()).add(listing)
+        snapshot = self._investment_snapshot(pilot_path)
+        for public_id, row in (snapshot or {}).get('listings', {}).items():
+            if not ((row.get('arv_range') or {}).get('base') or (row.get('inputs') or {}).get('resale')):
+                continue
+            try:
+                source, listing = self._resolve_id(public_id)
+            except LookupError:
+                continue
+            ids.setdefault(source, set()).add(listing)
+        return ids
+
+    def _search_candidates(self, filters, *, include_all_cities=False, v3_filters=None, v3=None, pilot_path=None):
         market = filters.get('market', 'sale')
         query = self._eligible_candidates(market)
         if filters.get('city') and not include_all_cities:
@@ -175,24 +233,45 @@ class AtlasCatalog:
                 query['LIST_PRICE']['$gte'] = minimum
             if (maximum := filters.get('max_price')) is not None:
                 query['LIST_PRICE']['$lte'] = maximum
+        restricted = []
         if v3_filters:
-            ids = candidate_identities(v3, v3_filters)
-            branches = [{**branch, 'LISTING_ID': {'$in': ids[branch['SOURCE_MLS']]}}
-                        for branch in query.get('$or', ()) if branch['SOURCE_MLS'] in ids]
+            restricted.append(candidate_identities(v3, v3_filters))
+        if filters.get('purchase_recommendation') == 'yes':
+            restricted.append(self._recommendation_candidates(pilot_path) if market == 'sale' else {})
+        for ids in restricted:
+            branches = []
+            for branch in query.get('$or', ()):
+                listings = set(ids.get(branch['SOURCE_MLS'], ()))
+                if 'LISTING_ID' in branch:
+                    listings.intersection_update(branch['LISTING_ID']['$in'])
+                if listings:
+                    branches.append({**branch, 'LISTING_ID': {'$in': sorted(listings)}})
             if not branches:
                 return None
             query['$or'] = branches
         return query
 
-    def _summaries(self, filters, now, *, include_gallery=False, include_all_cities=False, v3_filters=None, v3=None):
+    def _summaries(self, filters, now, *, include_gallery=False, include_all_cities=False, v3_filters=None, v3=None, pilot_path=None):
         market = filters.get('market', 'sale')
-        query = self._search_candidates(filters, include_all_cities=include_all_cities, v3_filters=v3_filters, v3=v3)
+        query = self._search_candidates(filters, include_all_cities=include_all_cities, v3_filters=v3_filters, v3=v3, pilot_path=pilot_path)
         if query is None:
             return
         projection = SEARCH_PROJECTION if include_gallery else {
             field: value for field, value in SEARCH_PROJECTION.items() if field not in GALLERY_PROJECTION
         }
-        compact = not (filters.get('purchase_recommendation') or filters.get('good_investment'))
+        choice = filters.get('purchase_recommendation')
+        snapshot = self._investment_snapshot(pilot_path) if choice else None
+        excluded = set()
+        if choice == 'no' and (snapshot or self.approved_sales):
+            approved = {**filters, 'purchase_recommendation': 'yes'}
+            excluded = {home['id'] for home, _ in self._summaries(
+                approved, now, include_all_cities=include_all_cities,
+                v3_filters=v3_filters, v3=v3, pilot_path=pilot_path,
+            ) if home.get('detailed_recommendation')}
+        recommendation = choice == 'yes'
+        compact = not (recommendation or filters.get('good_investment'))
+        if recommendation and snapshot:
+            projection = {**projection, **DETAIL_PROJECTION, 'photo_gallery_fetched': 1}
         extra_facts = filters.get('property_type') or any(filters.get(key) is not None
             for key in ('beds', 'baths', 'min_sqft', 'min_lot', 'min_year'))
         if include_all_cities and compact and not include_gallery and not extra_facts:
@@ -203,8 +282,9 @@ class AtlasCatalog:
             projection = {field: value for field, value in projection.items()
                           if field not in ('details.MODIFICATION_TIMESTAMP', 'CITY_STATE_ZIP')}
         for home, _, key in self._homes(query, now, projection=projection, summary=True,
-                                        filters=v3_filters, v3=v3, include_gallery=include_gallery, search_summary=compact):
-            if home['market'] == market:
+                                        filters=v3_filters, v3=v3, include_gallery=include_gallery, search_summary=compact,
+                                        recommendation=recommendation, pilot_path=pilot_path):
+            if home['market'] == market and home['id'] not in excluded:
                 yield home, key
 
     def _v3(self, filters):
@@ -212,7 +292,7 @@ class AtlasCatalog:
             return filters, read_snapshot(self.v3_path) if self.v3_path else None
         return None, None
 
-    def search(self, mode, filters, page, size=12):
+    def search(self, mode, filters, page, size=12, *, pilot_path=None):
         if mode != 'approved':
             return [], [], [0, 0, 0, 0], 0
         now = self.clock()
@@ -225,7 +305,7 @@ class AtlasCatalog:
         def matching():
             nonlocal count
             for home, identity in self._summaries(filters, now, include_gallery=gallery_filter, include_all_cities=True,
-                                                   v3_filters=v3_filters, v3=v3):
+                                                   v3_filters=v3_filters, v3=v3, pilot_path=pilot_path):
                 cities[home.get('city')] += 1
                 for index, field in enumerate(('days_on_market', 'reduced', 'auction', 'bank_owned')):
                     capabilities[index] += field in home
@@ -250,10 +330,15 @@ class AtlasCatalog:
                 query['$or'] = [{**branch, 'LISTING_ID': {'$in': ids[branch['SOURCE_MLS']]}}
                                 for branch in query['$or'] if branch['SOURCE_MLS'] in ids]
             projection = SEARCH_PROJECTION
-            if filters.get('kitchen_type'):
+            recommendation = bool(filters.get('purchase_recommendation'))
+            detailed_snapshot = recommendation and self._investment_snapshot(pilot_path)
+            if detailed_snapshot:
+                projection = DETAIL_PROJECTION
+            if filters.get('kitchen_type') or detailed_snapshot:
                 projection = {**projection, 'photo_gallery_fetched': 1}
             current = {home['id']: home for home, _, _ in
-                       self._homes(query, now, projection=projection, summary=True, filters=v3_filters, v3=v3)
+                       self._homes(query, now, projection=projection, summary=True, filters=v3_filters, v3=v3,
+                                   recommendation=recommendation, pilot_path=pilot_path)
                        if home['market'] == market and matches(home, filters)}
             homes = [current[home['id']] for home, _ in selected if home['id'] in current]
         if homes:
@@ -262,22 +347,22 @@ class AtlasCatalog:
                 self._identities.update((home['id'], page_keys[home['id']]) for home in homes)
         return homes, sorted(cities.items(), key=lambda item: item[0] or ''), capabilities, count
 
-    def _matches(self, mode, filters, *, include_gallery=False):
+    def _matches(self, mode, filters, *, include_gallery=False, pilot_path=None):
         if mode == 'approved':
             gallery = include_gallery or filters.get('photos_only') or filters.get('photo_categories')
             v3_filters, v3 = self._v3(filters)
             for home, _ in self._summaries(filters, self.clock(), include_gallery=gallery,
-                                             v3_filters=v3_filters, v3=v3):
+                                             v3_filters=v3_filters, v3=v3, pilot_path=pilot_path):
                 if matches(home, filters):
                     yield home
 
-    def count(self, mode, filters):
-        return sum(1 for _ in self._matches(mode, filters))
+    def count(self, mode, filters, *, pilot_path=None):
+        return sum(1 for _ in self._matches(mode, filters, pilot_path=pilot_path))
 
-    def matching_locations(self, mode, filters):
+    def matching_locations(self, mode, filters, *, pilot_path=None):
         return sorted(
             (home['id'], home['price'], home['location'], home['coordinates'])
-            for home in self._matches(mode, filters) if 'coordinates' in home
+            for home in self._matches(mode, filters, pilot_path=pilot_path) if 'coordinates' in home
         )
 
     def _resolve_id(self, public_id):
@@ -298,7 +383,8 @@ class AtlasCatalog:
                 return identity
         raise LookupError(public_id)
 
-    def _lookup(self, mode, public_id, *, filters=None, v3=None):
+    def _lookup(self, mode, public_id, *, filters=None, v3=None, investment=False,
+                recommendation=False, pilot_path=None):
         if mode != 'approved' or not re.fullmatch(r'[0-9a-f]{32}', public_id):
             return None, []
         # An existing HMAC URL cannot be decoded. Only the identity is cached.
@@ -309,20 +395,26 @@ class AtlasCatalog:
             return None, []
         query = {**self._eligible_candidates(), 'SOURCE_MLS': source, 'LISTING_ID': listing_id}
         projection = DETAIL_PROJECTION
-        if filters and filters.get('kitchen_type'):
+        if investment or (recommendation and self._investment_snapshot(pilot_path)) or (filters and filters.get('kitchen_type')):
             projection = {**projection, 'photo_gallery_fetched': 1}
         doc = self.collection.find_one(query, projection)
         if not doc:
             return None, []
-        home, assets, _ = next(self._project([doc], self.clock(), filters=filters, v3=v3), (None, [], None))
+        home, assets, _ = next(self._project([doc], self.clock(), filters=filters, v3=v3,
+                                             investment=investment, recommendation=recommendation, pilot_path=pilot_path), (None, [], None))
         return home, assets
 
     def get(self, mode, public_id):
         return self._lookup(mode, public_id)[0]
 
-    def map_home(self, mode, filters, public_id):
+    def detail(self, mode, public_id, *, pilot_path=None):
+        snapshot = read_snapshot(self.v3_path) if self.v3_path else None
+        return self._lookup(mode, public_id, investment=True, v3=snapshot, pilot_path=pilot_path)[0]
+
+    def map_home(self, mode, filters, public_id, *, pilot_path=None):
         v3_filters, v3 = self._v3(filters)
-        home, _ = self._lookup(mode, public_id, filters=v3_filters, v3=v3)
+        home, _ = self._lookup(mode, public_id, filters=v3_filters, v3=v3,
+                               recommendation=bool(filters.get('purchase_recommendation')), pilot_path=pilot_path)
         if home and 'coordinates' in home and home['market'] == filters.get('market', 'sale') and matches(home, filters):
             return home
         return None

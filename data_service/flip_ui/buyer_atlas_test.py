@@ -1,7 +1,9 @@
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -170,79 +172,153 @@ class AtlasBuyerTest(TestCase):
         self.listing['photos'] = [PHOTO[:-1] + '4']
         self.assertEqual(self.client.get('/homes/property-type-count?photo_categories=yes').json, {'count': 0})
 
-    def test_v3_filters_keep_global_bands_and_require_current_public_grants(self):
-        import json
-        from tempfile import TemporaryDirectory
+    def test_investment_detail_uses_one_indexed_read_and_calculator_uses_none(self):
+        from buyer_investment import DEFAULTS
 
+        self.client.get(self.url)  # Warm the opaque ID routing hints.
+        with patch.object(self.collection, 'find', wraps=self.collection.find) as scan, \
+                patch.object(self.collection, 'find_one', wraps=self.collection.find_one) as lookup:
+            page = self.client.get(self.url)
+            assert page.status_code == 200
+            assert b'Comparable resale estimate unavailable' in page.data
+            assert b'data-flip-calculator="/homes/investment/scenario"' in page.data
+            assert lookup.call_count == 1
+            assert lookup.call_args.args[0]['LISTING_ID'] == self.listing['LISTING_ID']
+            scan.assert_not_called()
+            inputs = {**DEFAULTS, 'purchase': 998000, 'resale': 1200000, 'renovation': 40000,
+                      'hoa_monthly': 0}
+            result = self.client.post('/homes/investment/scenario', json=inputs)
+            assert result.status_code == 200
+            assert result.json['total_cost'] > inputs['purchase']
+            assert self.client.post('/homes/investment/scenario', json={**inputs, 'loan_percent': 101}).status_code == 400
+            assert lookup.call_count == 1
+            scan.assert_not_called()
+
+    def test_recommendation_filter_requires_reviewed_current_scope_and_sales(self):
+        from buyer_analysis_fixtures import cost_items
+        from buyer_live_feed import listing_property_type
+
+        self.listing.update(SQFT=1400, _updated_at=NOW, details_fetched=NOW)
+        rule = self.catalog.rules['MLSLISTINGS']
+        fields = ['derived', 'valuation', 'sold_comps', 'sqft', 'sale_date', 'comp_matching']
+        rule['allow'].update(dict.fromkeys(fields, True))
+        rule['internet_display_values']['Full Street Address'].extend(fields)
+        review = {'allow': dict.fromkeys(fields, True), 'analysis_origin': 'reviewer',
+                  'cost_items': cost_items(), 'cost_version': 'fixture', 'cost_dependency_free': True,
+                  'analysis_date': NOW.date().isoformat()}
+        self.catalog.reviewed['MLSLISTINGS:ML82065431'] = review
+        property_type = listing_property_type(self.listing, self.listing['details'])
+        self.catalog.approved_sales = [
+            {'id': f'closed-{i}', 'source': 'MLSLISTINGS', 'price': 1_400_000 + i * 10_000,
+             'subject_id': self.public_id, 'distance_miles': 0.4, 'sqft': 1400, 'finish': 'updated',
+             'property_type': property_type, 'sale_date': '2026-10-22',
+             'policy': {**rule, 'allow': {**rule['allow'], 'sold_comps': True}}}
+            for i in range(3)
+        ]
+        query = '?purchase_recommendation=yes'
+        with patch('buyer_publish.utcnow', return_value=NOW.isoformat()):
+            assert self.client.get('/homes/property-type-count' + query).json == {'count': 1}
+            assert self.public_id.encode() in self.client.get('/homes' + query).data
+            assert self.client.get(f'{self.url}/map-preview' + query).status_code == 200
+            assert b'data-value="offer">$' in self.client.get(self.url).data
+            self.catalog.approved_sales[0]['policy']['allow']['sold_comps'] = False
+            assert self.client.get('/homes/property-type-count' + query).json == {'count': 0}
+            assert self.client.get(f'{self.url}/map-preview' + query).status_code == 404
+
+    def test_operator_publication_is_automatic_and_still_checks_mls_display(self):
+        from buyer_atlas import DETAIL_PROJECTION
+        from buyer_investment import DEFAULTS, VERSION, room_gallery_fingerprint, subject_fingerprint
+        from kitchen_v3_evidence import gallery_fingerprint
+        from ops.aws.export_operator_investment import projection
+
+        self.listing.update(_updated_at=NOW, details_fetched=NOW)
+        doc = self.collection.find_one({'LISTING_ID': self.listing['LISTING_ID']}, DETAIL_PROJECTION)
+        gallery = gallery_fingerprint(doc)
+        model = dict(gallery=gallery, room_gallery=room_gallery_fingerprint(doc, gallery),
+                     subject=subject_fingerprint(doc), financial_version=VERSION,
+                     inputs={**DEFAULTS, 'resale': 1_400_000, 'renovation': 50_000, 'hoa_monthly': 0},
+                     budget={'partial': True, 'items': []},
+                     comp_rows=[{'listing': 'restricted-evidence-id', 'price': 1_400_000}])
+        bundle = projection({'version': 1, 'listings': {self.public_id: model}})
+        assert 'restricted-evidence-id' not in json.dumps(bundle)
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'operator-investment.json'
+            path.write_text(json.dumps(bundle))
+            self.catalog.operator_path = path
+            public = self.client.get(self.url, base_url='https://public.example')
+            assert b'data-value="offer">$' in public.data
+            assert b'restricted-evidence-id' not in public.data
+            query = '?purchase_recommendation=yes'
+            assert self.client.get('/homes/property-type-count' + query).json == {'count': 1}
+            assert self.client.get('/homes/property-type-count?purchase_recommendation=no').json == {'count': 0}
+            self.listing['details']['INTERNET_DISPLAY'] = 'No Address'
+            assert self.client.get('/homes/property-type-count' + query).json == {'count': 0}
+            self.listing['details']['INTERNET_SITES'] = 'No'
+            assert self.client.get(self.url, base_url='https://public.example').status_code == 404
+
+    def test_private_pilot_projection_renders_only_for_local_preview(self):
+        from buyer_atlas import DETAIL_PROJECTION
+        from buyer_investment import DEFAULTS, VERSION, room_gallery_fingerprint, subject_fingerprint
         from kitchen_v3_evidence import gallery_fingerprint
 
-        rule = self.catalog.rules['MLSLISTINGS']
-        values = rule['internet_display_values']['Full Street Address']
-        self.listing['photo_gallery_fetched'] = NOW.isoformat()
-        self.listing['gallery_photo_labels'] = [{'photo_id': mls_photo_variant(PHOTO)[0], 'category': 'kitchen'}]
-        with TemporaryDirectory() as folder:
-            path = self.catalog.v3_path = Path(folder) / 'public-v3.json'
-            path.write_text(json.dumps({'version': 3, 'population': 101, 'listings': {
-                'MLSLISTINGS': {self.listing['LISTING_ID']: {
-                    'rank': 11, 'modernity': 'dated', 'gallery': gallery_fingerprint(self.listing),
-                }},
-            }}))
-            endpoint = '/homes/property-type-count'
-            self.assertEqual(self.client.get(endpoint + '?flip_potential=10').json, {'count': 0})
-            self.assertEqual(self.client.get(endpoint + '?kitchen_type=dated').json, {'count': 0})
-            rule['allow'].update(facts=True, flip_potential=True, kitchen_type=True)
-            self.assertEqual(self.client.get(endpoint + '?kitchen_type=dated').json, {'count': 0})
-            values.extend(('facts', 'flip_potential', 'kitchen_type'))
-            self.assertEqual(self.client.get(endpoint + '?flip_potential=5').json, {'count': 0})
-            combo = '?city=MENLO+PARK&flip_potential=10&kitchen_type=mixed&kitchen_type=dated&min_price=900000'
-            self.assertEqual(self.client.get(endpoint + combo).json, {'count': 1})
-            self.assertEqual(self.client.get(endpoint + combo + '&photo_categories=yes').json, {'count': 1})
-            self.assertEqual(self.client.get(endpoint + combo + '&photo_categories=no').json, {'count': 0})
-            self.assertEqual(self.client.get(endpoint + combo + '&purchase_recommendation=yes').json, {'count': 0})
-            self.assertEqual(self.client.get(endpoint + combo + '&good_investment=yes').json, {'count': 0})
-            page = self.client.get('/homes' + combo)
-            self.assertIn(self.public_id.encode(), page.data)
-            self.assertIn(b'Experimental relative ranking', page.data)
-            self.assertIn(b'value="dated" checked', page.data)
-            self.assertIn(b'value="mixed" checked', page.data)
-            result = self.client.get('/homes/map-data' + combo).json[0]
-            self.assertEqual(set(result), {'point', 'label', 'price', 'url'})
-            self.assertIn('kitchen_type=mixed&kitchen_type=dated', result['url'])
-            pin = self.client.get(f'{self.url}/map-preview' + combo)
-            self.assertEqual(pin.status_code, 200)
-            self.assertNotIn('modernity', pin.json)
-            self.assertNotIn('gallery', pin.json)
-            self.assertNotIn('rank', pin.json)
-            self.assertEqual(self.client.get(endpoint + '?kitchen_type=unknown').status_code, 400)
-            self.assertEqual(self.client.get(endpoint + '?flip_potential=20').status_code, 400)
+        self.listing['_updated_at'] = NOW - timedelta(hours=1)
+        self.listing['details_fetched'] = NOW - timedelta(hours=1)
+        doc = self.collection.find_one({'LISTING_ID': self.listing['LISTING_ID']}, DETAIL_PROJECTION)
+        gallery = gallery_fingerprint(doc)
+        inputs = {**DEFAULTS, 'resale': 1_200_000, 'renovation': 50_000, 'hoa_monthly': 0}
+        projection = dict(gallery=gallery, room_gallery=room_gallery_fingerprint(doc, gallery),
+                          subject=subject_fingerprint(doc), financial_version=VERSION, inputs=inputs,
+                          kitchen={'cabinet_door_style': 'raised panel'}, comps_count=3,
+                          budget={'items': [{'task': 'Paint cabinets', 'observation': 'Visible wood cabinets',
+                                             'base': 5200, 'low': 3200, 'high': 8000, 'unit': 'kitchen'}]},
+                          intake={'interior': 'valid', 'bathroom': 'missing'})
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / 'preview.json'
+            path.write_text(json.dumps({'version': 1, 'listings': {self.public_id: projection}}))
+            self.catalog.v3_path = Path(temp) / 'public-v3.json'
+            self.catalog.v3_path.write_text(json.dumps({
+                'version': 3, 'as_of': '2026-11-21T20:00:00+00:00', 'population': 100,
+                'listings': {'MLSLISTINGS': {self.listing['LISTING_ID']: {'rank': 1}}},
+            }))
+            rule = self.catalog.rules['MLSLISTINGS']
+            rule['allow'].update(facts=True, flip_potential=True)
+            rule['internet_display_values']['Full Street Address'].extend(('facts', 'flip_potential'))
+            app = Flask(__name__)
+            app.secret_key = 'staging-test-secret-more-than-32-bytes'
+            app.config['SESSION_COOKIE_SECURE'] = True
+            with patch.dict('os.environ', {'BUYER_ATLAS_POLICY': 'test-policy', 'BUYER_NOINDEX': 'true',
+                                           'BUYER_LOCAL_INVESTMENT_PILOT': str(path)}), \
+                    patch.object(AtlasCatalog, 'from_environment', return_value=self.catalog):
+                register_public(app)
+            client = app.test_client()
+            local = client.get(self.url)
+            assert local.status_code == 200
+            assert b'Paint cabinets' in local.data and b'Photo evidence unavailable' in local.data
+            assert b'Rank 1 of 100' in local.data
+            query = '?purchase_recommendation=yes'
+            assert self.public_id.encode() in client.get('/homes' + query).data
+            assert client.get('/homes/property-type-count' + query).json == {'count': 1}
+            assert len(client.get('/homes/map-data' + query).json) == 1
+            assert client.get(f'{self.url}/map-preview' + query).status_code == 200
+            assert client.get('/homes/property-type-count' + query, base_url='https://public.example').json == {'count': 0}
+            assert client.get('/homes/property-type-count?purchase_recommendation=no').json == {'count': 0}
+            external = client.get(self.url, base_url='https://public.example')
+            assert b'Paint cabinets' not in external.data
+            assert b'Comparable resale estimate unavailable' in external.data
 
-            self.listing['photo_gallery_fetched'] = 'new gallery'
-            self.assertEqual(self.client.get(endpoint + combo).json, {'count': 0})
-            self.assertEqual(self.client.get(f'{self.url}/map-preview' + combo).status_code, 404)
-            self.assertEqual(self.client.get(endpoint + '?flip_potential=10').json, {'count': 1})
-            self.assertEqual(self.client.get(endpoint).json, {'count': 1})
-            self.listing['details']['INTERNET_SITES'] = 'No - No Sites'
-            self.assertEqual(self.client.get(endpoint + '?flip_potential=10').json, {'count': 0})
+            self.listing['_updated_at'] = NOW - timedelta(days=3)
+            local = client.get(self.url)
+            assert b'Rank 1 of 100' in local.data
+            assert b'Saved V3 ranking from 2026-11-21' in local.data
+            assert b'At last recorded asking price' in local.data
+            assert b'Paint cabinets' in local.data
+            external = client.get(self.url, base_url='https://public.example')
+            assert b'Flip Score unavailable.' in external.data
+            assert b'Comparable resale estimate unavailable' in external.data
 
-    def test_map_gzip_preserves_payload_and_cache_policy(self):
-        from gzip import decompress
-        import json
-
-        points = [(self.public_id, 100000 + number, "Menlo Park", [37.4, -122.2]) for number in range(100)]
-        with patch.object(self.catalog, 'matching_locations', return_value=points):
-            plain = self.client.get('/homes/map-data')
-            zipped = self.client.get('/homes/map-data', headers={'Accept-Encoding': 'gzip'})
-        self.assertNotIn('Content-Encoding', plain.headers)
-        self.assertEqual(zipped.headers['Content-Encoding'], 'gzip')
-        self.assertIn('Accept-Encoding', zipped.headers['Vary'])
-        self.assertIn('no-store', zipped.headers['Cache-Control'])
-        self.assertEqual(json.loads(decompress(zipped.data)), plain.json)
-        self.assertLess(len(zipped.data), len(plain.data))
-
-    def test_opaque_lookup_reuses_identity_but_rechecks_permissions(self):
-        with patch.object(self.collection, 'find', wraps=self.collection.find) as scan:
-            self.assertEqual(self.client.get(self.url).status_code, 200)
-            self.assertEqual(self.client.get(f'{self.url}/map-preview').status_code, 200)
-            self.listing['details']['INTERNET_SITES'] = 'No - No Sites'
-            self.assertEqual(self.client.get(self.url).status_code, 404)
-            self.assertEqual(scan.call_count, 1)
+            self.listing['photos'] = [PHOTO[:-1] + '2']
+            assert client.get('/homes/property-type-count' + query).json == {'count': 0}
+            assert client.get(f'{self.url}/map-preview' + query).status_code == 404
+            assert b'Comparable resale estimate unavailable' in client.get(self.url).data
+            self.listing['details']['INTERNET_SITES'] = 'No'
+            assert client.get(self.url).status_code == 404

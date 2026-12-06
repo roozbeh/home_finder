@@ -1,0 +1,29 @@
+{% from 'buyer_components.html' import money %}
+{% set score = home.flip_score or {} %}
+{% set investment = home.investment or {} %}
+<section class="property-recommendation investment-card" aria-labelledby="flip-score-title">
+  <h2 id="flip-score-title">V3 Flip Score</h2>
+  {% if score.percentile is defined %}
+  <div class="flip-score-summary">
+    <div class="flip-score-dial" style="--score: {{ score.percentile }}%"><strong>{{ score.percentile }}</strong><small>out of 100</small></div>
+    <div>
+      <strong>{{ score.band or 'Rank ' ~ score.rank }}</strong>
+      <p>Rank {{ '{:,}'.format(score.rank) }} of {{ '{:,}'.format(score.population) }} scored active properties</p>
+    </div>
+  </div>
+  {% else %}<p>Flip Score unavailable.</p>{% endif %}
+  <dl class="investment-rows"><div><dt>Kitchen type</dt><dd>{{ 'Unavailable' if investment.kitchen_hidden else
+      (score.kitchen or investment.kitchen_type or 'Unavailable') }}</dd></div></dl>
+  {% if investment.kitchen %}
+  <details>
+    <summary>Kitchen features</summary>
+    <dl class="investment-rows">
+      {% for key, label in kitchen_fields.items() %}<div><dt>{{ label }}</dt><dd>{{ investment.kitchen.get(key, 'Unknown') | capitalize }}</dd></div>{% endfor %}
+    </dl>
+  </details>
+  {% endif %}
+  {% if score.snapshot_date %}<p class="investment-note">Saved V3 ranking from {{ score.snapshot_date }}.</p>{% endif %}
+  <p class="investment-note">Experimental percentile rank among scored homes. Project profit is estimated separately.</p>
+</section>
+
+{% if flip_recommendation %}{% include 'buyer_flip_recommendation.html' %}{% endif %}

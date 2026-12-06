@@ -11,6 +11,7 @@ services:
       - ${BUYER_PRODUCTION_ENV_FILE:?Set the restricted public Atlas environment file}
     environment:
       BUYER_ATLAS_POLICY: /input/live-policy.json
+      BUYER_LOCAL_INVESTMENT_PILOT: ""
       BUYER_TRUST_PROXY: "true"
       FLIP_UI_COOKIE_SECURE: "true"
       MONGO_URI: ""

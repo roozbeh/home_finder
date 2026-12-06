@@ -2,6 +2,7 @@
 import gzip
 import os
 import re
+from pathlib import Path
 
 from flask import Blueprint, Response, abort, jsonify, render_template, request, url_for
 
@@ -9,6 +10,8 @@ from buyer_analysis import detail_analysis
 from pymongo.errors import PyMongoError
 
 from buyer_atlas import AtlasCatalog
+from buyer_investment import (INPUTS, KITCHEN_FIELDS, UNDERWRITING_MINIMUM, UNDERWRITING_TARGET, calculate,
+                              recommendation_calculation, reference_calculations)
 from buyer_media import fetch_mls_photo
 from buyer_property_types import PROPERTY_GROUPS, normalized, type_filter
 from buyer_v3 import FLIP_POTENTIAL, KITCHEN_TYPES
@@ -74,6 +77,13 @@ def register_public(app):
     mode = 'approved'
     catalog = None
     noindex = setting('BUYER_NOINDEX') == 'true'
+    pilot_file = setting('BUYER_LOCAL_INVESTMENT_PILOT') if noindex else ''
+    minimum = int(setting('BUYER_MIN_RENOVATION_BUDGET', str(UNDERWRITING_MINIMUM)))
+    target = int(setting('BUYER_TARGET_PROFIT', str(UNDERWRITING_TARGET)))
+    if not INPUTS['renovation'][1] <= minimum <= INPUTS['renovation'][2]:
+        raise ValueError('BUYER_MIN_RENOVATION_BUDGET is outside the renovation budget range.')
+    if not INPUTS['target'][1] <= target <= INPUTS['target'][2]:
+        raise ValueError('BUYER_TARGET_PROFIT is outside the profit target range.')
     policy = setting('BUYER_ATLAS_POLICY')
     uri = setting('BUYER_ATLAS_URI')
     if policy or uri:
@@ -85,6 +95,14 @@ def register_public(app):
     def atlas_unavailable(error):
         app.logger.warning('Atlas property read failed: %s', type(error).__name__)
         return 'Property listings are temporarily unavailable.', 503
+
+    if catalog is not None:
+        catalog.underwriting = {'minimum': minimum, 'target': target}
+
+    def local_pilot_path():
+        if pilot_file and request.host.split(':')[0] in {'localhost', '127.0.0.1'}:
+            return Path(pilot_file)
+        return None
 
     @bp.before_request
     def require_catalog():
@@ -102,12 +120,6 @@ def register_public(app):
         if noindex:
             response.headers['X-Robots-Tag'] = 'noindex, nofollow, noarchive'
         return response
-
-    def home_or_404(home_id):
-        home = catalog.get(mode, home_id)
-        if home is None:
-            abort(404)
-        return home
 
     def filter_query(filters, *, include_page=False):
         return {
@@ -135,7 +147,7 @@ def register_public(app):
             error = str(exc)
             filters = search_parameters({})
         page = filters['page']
-        homes, cities, capabilities, count = catalog.search(mode, filters, page)
+        homes, cities, capabilities, count = catalog.search(mode, filters, page, pilot_path=local_pilot_path())
         query = filter_query(filters)
         link_query = filter_query(filters, include_page=True)
         links = {home['id']: listing_url(home['id'], link_query) for home in homes}
@@ -152,7 +164,7 @@ def register_public(app):
             filters = search_parameters(request.args)
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
-        return jsonify(count=catalog.count(mode, filters))
+        return jsonify(count=catalog.count(mode, filters, pilot_path=local_pilot_path()))
 
     @bp.get('/homes/map-data')
     def map_data():
@@ -163,7 +175,7 @@ def register_public(app):
         link_query = filter_query(filters, include_page=True)
         response = jsonify([
             {'point': point, 'label': label, 'price': price, 'url': listing_url(home_id, link_query)}
-            for home_id, price, label, point in catalog.matching_locations(mode, filters)
+            for home_id, price, label, point in catalog.matching_locations(mode, filters, pilot_path=local_pilot_path())
         ])
         response.vary.add('Accept-Encoding')
         if response.calculate_content_length() >= 4096 and request.accept_encodings.best_match(('gzip', 'identity')) == 'gzip':
@@ -177,7 +189,7 @@ def register_public(app):
             filters = search_parameters(request.args)
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
-        home = catalog.map_home(mode, filters, home_id)
+        home = catalog.map_home(mode, filters, home_id, pilot_path=local_pilot_path())
         if home is None:
             abort(404)
         photo = url_for('buyer.media', home_id=home_id, media_id=home['photos'][0]) if home['photos'] else None
@@ -191,14 +203,40 @@ def register_public(app):
 
     @bp.get('/homes/<home_id>')
     def detail(home_id):
-        home = home_or_404(home_id)
+        pilot = local_pilot_path()
+        home = catalog.detail(mode, home_id, pilot_path=pilot)
+        if home is None:
+            abort(404)
         try:
             filters = search_parameters(request.args)
         except ValueError:
             filters = {}
         query = filter_query(filters, include_page=True)
+        flip = catalog.recommendation(home) \
+            if home.get('market', 'sale') == 'sale' and home.get('price') else None
         return render_template('buyer_detail.html', home=home, back_url=url_for('buyer.homes', **query),
-                               analysis=detail_analysis(home, request.args), recommendation=home.get('recommendation'))
+                               analysis=detail_analysis(home, request.args), recommendation=home.get('recommendation'),
+                               investment_fields=INPUTS, kitchen_fields=KITCHEN_FIELDS, pilot=bool(pilot),
+                               flip_recommendation=flip)
+
+    @bp.post('/investment/scenario')
+    @bp.post('/homes/investment/scenario')
+    def investment_scenario():
+        if not request.is_json or request.content_length is None or request.content_length > 4096:
+            abort(400)
+        try:
+            payload = request.get_json()
+            if isinstance(payload, dict) and 'recommendation' in payload:
+                return jsonify(recommendation_calculation(payload.get('inputs'), payload.get('asking'),
+                                                          payload.get('priced_scope'), payload.get('basis', 'asking')))
+            if isinstance(payload, dict) and 'reference_bands' in payload:
+                inputs = payload.get('inputs')
+                reference = reference_calculations(inputs, payload['reference_bands'], payload.get('allowance_only', False))
+                manual = calculate(inputs) if payload.get('manual') is True else None
+                return jsonify(reference=reference, manual=manual)
+            return jsonify(calculate(payload))
+        except (ValueError, ArithmeticError) as exc:
+            return jsonify(error=str(exc) if isinstance(exc, ValueError) else 'Enter valid scenario amounts.'), 400
 
     @bp.get('/homes/<home_id>/media/<media_id>')
     def media(home_id, media_id):

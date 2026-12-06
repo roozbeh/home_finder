@@ -1,0 +1,108 @@
+{% from 'buyer_components.html' import money %}
+{% set model = flip_recommendation %}
+{% set result = model.result or {} %}
+{% set scope = investment.scope %}
+{% macro amount(value, cost=false) %}{% if value is number %}{{ '−' if value < 0 or (cost and value > 0) }}{{ money(value|abs) }}{% else %}Unavailable{% endif %}{% endmacro %}
+{% macro tone(value) %}{% if value is number and value != 0 %} class="{{ 'investment-loss' if value < 0 else 'investment-gain' }}"{% endif %}{% endmacro %}
+{% macro entry(key) %}
+{% set field = investment_fields[key] %}
+<label>{{ 'Expected resale value ($)' if key == 'resale' else ('Total renovation budget ($)' if key == 'renovation' else field[0]) }}
+  <input name="{{ key }}" type="number" inputmode="{{ 'numeric' if field[3] == 1 else 'decimal' }}"
+         min="{{ field[1] }}" max="{{ field[2] }}" step="{{ field[3] }}"
+         value="{{ model.inputs[key] if model.inputs[key] is not none else '' }}"{% if key != 'hoa_monthly' %} required{% endif %}>
+</label>
+{% endmacro %}
+<section class="property-recommendation investment-card flip-recommendation" aria-labelledby="investment-title">
+  <h2 id="investment-title">Flip Recommendation</h2>
+  <form class="investment-form" data-flip-calculator="{{ url_for('buyer.investment_scenario') }}"
+        data-asking="{{ home.price }}" data-stale="{{ 'yes' if home.inventory_stale else 'no' }}">
+    <script type="application/json" data-plan-options>{{ model.settings | tojson }}</script>
+    <div data-no-resale{% if result %} hidden{% endif %}>
+      <p>{{ investment.arv_limitation or 'Comparable resale estimate unavailable.' }}</p>
+    </div>
+    {% if not result %}{{ entry('resale') }}{% endif %}
+    <div data-recommendation{% if not result %} hidden{% endif %} aria-live="polite">
+      <div class="flip-offer">
+        <h3>Recommended purchase price</h3>
+        <p class="investment-note">Maximum offer for a <span data-value="target">{{ amount(result.target) }}</span> target profit</p>
+        <p class="recommendation-amount{% if not result.offer %} offer-unavailable{% endif %}" data-value="offer">{{ amount(result.offer) if result.offer else 'Target not achievable' }}</p>
+        <p class="investment-note" data-offer-gap{% if not result.offer %} hidden{% endif %}>
+          {% if result.gap is number %}{{ money(result.gap|abs) ~ (' below asking' if result.gap < 0 else ' above asking') if result.gap else 'At asking price' }}{% endif %}
+        </p>
+        <p class="investment-note" data-exact-unavailable{% if result.offer %} hidden{% endif %}>{{ 'No positive break-even purchase price under these assumptions.' if not result.break_even else 'No positive purchase price meets the selected profit target.' }}</p>
+      </div>
+      <dl class="investment-metrics flip-metrics">
+        <div><dt>Break-even purchase price</dt><dd data-value="break_even">{{ amount(result.break_even) }}</dd></div>
+        <div><dt>{{ 'Last recorded asking price' if home.inventory_stale else 'Current asking price' }}</dt><dd>{{ money(home.price) }}</dd></div>
+      </dl>
+      <h3>Estimated return at {{ 'last recorded asking' if home.inventory_stale else 'asking price' }}</h3>
+      <dl class="investment-metrics flip-metrics">
+        <div><dt>Net profit before taxes</dt><dd data-value="result"{{ tone(result.result) }}>{{ amount(result.result) }}</dd></div>
+        <div><dt>Project ROI</dt><dd data-value="roi"{{ tone(result.roi) }}>{{ '%.1f%%' | format(result.roi * 100) if result.roi is number else 'Unavailable' }}</dd></div>
+      </dl>
+      <p class="investment-note investment-loss" data-loss-note{% if result.result is not number or result.result >= 0 %} hidden{% endif %}>Estimated loss at asking.</p>
+      <div class="flip-costs">
+        <h3>Project cost breakdown</h3>
+        <p class="investment-note" data-ledger-basis>{{ 'At last recorded asking price' if home.inventory_stale else 'At current asking price' }} · {{ money(home.price) }}</p>
+        <dl class="investment-rows" data-flip-costs>
+          {% for line in result.costs %}
+          <div><dt>{{ line.label }}{% if line.renovation %}
+            <small>{% if result.priced_scope is number %}{{ money(result.priced_scope) }} saved scope{% else %}No priced scope{% endif %}{% if result.allowance %} + {{ money(result.allowance) }} general allowance{% endif %}</small>
+            {% endif %}</dt><dd>{{ amount(line.amount, true) if line.amount is number else 'Unknown' }}</dd></div>
+          {% endfor %}
+        </dl>
+        <dl class="investment-rows flip-ledger-totals" data-ledger-totals{% if not result %} hidden{% endif %}>
+          <div><dt>Total project cost</dt><dd data-value="total_cost">{{ amount(result.total_cost) }}</dd></div>
+          <div><dt>Expected resale value</dt><dd data-value="resale">{{ amount(result.resale) }}</dd></div>
+          <div><dt>Estimated net profit before income taxes</dt><dd data-value="ledger_profit"{{ tone(result.ledger_profit) }}>{{ amount(result.ledger_profit) }}</dd></div>
+        </dl>
+        <p class="investment-note">
+          <span data-holding>{{ model.inputs.months }}-month hold</span>
+          {% if model.preliminary %} · Preliminary recommendation{% endif %}
+          {% if model.quality %} · {{ model.quality }}{% endif %}
+        </p>
+        {% if model.range %}
+        <p class="investment-note">Comparable resale range {{ money(model.range.low) }}–{{ money(model.range.high) }}</p>
+        {% endif %}
+      </div>
+    </div>
+    <p class="investment-note flip-policy">The default underwriting budget starts at {{ money(model.minimum) }} before contingency. The general allowance is an underwriting assumption. Inspection costs may still be unresolved.</p>
+    {% if investment %}
+    <details>
+      <summary>Renovation details</summary>
+      <p class="investment-note" data-scope-budget>
+        {% if result %}{{ money(result.allowance) }} general renovation allowance within the {{ money(result.renovation) }} total budget.{% endif %}
+      </p>
+      {% if scope %}{% include 'buyer_property_scope.html' %}
+      {% else %}
+      {% if investment.budget['items'] %}
+      <ul class="investment-work">
+        {% for line in investment.budget['items'] %}
+        <li><strong>{{ line.task }} · {{ money(line.base) }}</strong>{% if line.observation %}<br>{{ line.observation }}{% endif %}<br>
+          <small>{{ money(line.low) }}–{{ money(line.high) }} · {{ line.source or 'Provisional catalog allowance' }}</small></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p>No priced work saved.</p>{% endif %}
+      {% if investment.intake %}
+      {% set labels = {'kitchen':'Kitchen', 'bathroom':'Bathrooms', 'interior':'Interior', 'exterior':'Exterior'} %}
+      {% set gaps = {'missing':'Photo evidence unavailable', 'invalid':'Assessment unavailable', 'common-area':'Verify HOA responsibility'} %}
+      <dl class="investment-rows">
+        {% for area, state in investment.intake.items() if state in gaps %}
+        <div><dt>{{ labels.get(area, area) }}</dt><dd>{{ gaps[state] }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% endif %}
+      {% if investment.budget.unpriced or investment.inspection %}
+      <h3>Unresolved costs</h3>
+      <ul class="investment-work">
+        {% for line in investment.budget.unpriced %}<li>{{ line.task }} · {{ line.reason }}</li>{% endfor %}
+        {% for note in investment.inspection %}<li>{{ note }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+      {% endif %}
+    </details>
+    {% endif %}
+    {% include 'buyer_investment_sensitivity.html' %}
+    <p class="investment-note" data-calculator-status role="status" hidden></p>
+  </form>
+</section>

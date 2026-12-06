@@ -1,0 +1,69 @@
+<details class="flip-advanced">
+  <summary>Advanced analysis and assumptions</summary>
+  {% if model.scenarios %}
+  <label for="flip-scenario">Scenario</label>
+  <select id="flip-scenario" data-case>
+      {% for name in model.scenarios %}<option{% if name == 'Base' %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  {% endif %}
+  {% if scope %}
+  <label for="flip-plan">Renovation plan</label>
+  <select id="flip-plan" data-plan>
+      {% for key, plan in model.settings.items() %}
+      <option value="{{ key }}"{% if key == model.plan %} selected{% endif %}>{{ plan.label }}</option>
+      {% endfor %}
+    </select>
+  {% endif %}
+  <label for="flip-basis">Ledger purchase basis</label>
+  <select id="flip-basis" data-basis>
+      <option value="asking">{{ 'Last recorded asking price' if home.inventory_stale else 'Current asking price' }}</option>
+      <option value="recommended">Recommended purchase price</option>
+      <option value="entered">Entered purchase price</option>
+    </select>
+  <div class="flip-fields">
+    {{ entry('purchase') }}
+    {% if result %}{{ entry('resale') }}{% endif %}
+    {{ entry('renovation') }}
+    {{ entry('target') }}
+    {{ entry('months') }}
+  </div>
+  <p class="investment-note">Exact maximum offer for the selected target <strong data-value="exact_offer">{{ amount(result.exact_offer) }}</strong>.</p>
+  <label for="flip-allowance">Set budget from saved scope and an extra allowance</label>
+  <select id="flip-allowance" data-allowance>
+      <option value="budget">Use total budget above</option>
+      {% for amount in model.allowances %}<option value="{{ amount }}">Add {{ money(amount) }} to priced scope</option>{% endfor %}
+      <option value="custom">Custom extra allowance</option>
+    </select>
+  <label data-custom-wrap hidden>Extra allowance ($)
+    <input type="number" min="0" max="{{ investment_fields.renovation[2] }}" step="1" data-custom disabled>
+  </label>
+  <details>
+    <summary>Financing, closing and holding costs</summary>
+    <div class="flip-fields">
+      {% for key in investment_fields if key not in ['purchase', 'resale', 'renovation', 'months', 'target'] %}{{ entry(key) }}{% endfor %}
+    </div>
+    <p class="investment-note">{{ investment.hoa_basis or 'Enter any applicable HOA dues.' }} Interest and loan fees use the acquisition loan. Project ROI is profit before income taxes divided by total project cost.</p>
+  </details>
+  {% if investment.arv_quality or investment.comp_rows %}
+  <details>
+    <summary>Comparable-sales evidence</summary>
+    <p>{{ investment.comps_count }} selected closed sales{% if investment.arv_as_of %} as of {{ investment.arv_as_of }}{% endif %}.</p>
+    {% if investment.arv_basis %}<p>{{ investment.arv_basis }}.</p>{% endif %}
+    {% if investment.arv_limitation %}<p>{{ investment.arv_limitation }}</p>{% endif %}
+    {% if investment.as_is_range %}
+    <p>As-is market range {{ money(investment.as_is_range.low) }}–{{ money(investment.as_is_range.high) }}</p>
+    {% endif %}
+    <ul class="investment-work">
+      {% for comp in investment.comp_rows %}
+      <li>{{ money(comp.price) }}{% if comp.sqft %} · {{ comp.sqft }} sq ft{% endif %}{% if comp.distance is number %} · {{ comp.distance }} mi{% endif %}{% if comp.sale_date %} · {{ comp.sale_date }}{% endif %}
+        {% if comp.listing %}<br><small>MLS {{ comp.listing }}</small>{% endif %}
+        {% if comp.reason %}<br><small>{{ comp.reason }}. {{ comp.finish_basis or '' }}</small>{% endif %}
+        {% for visual in comp.visuals %}
+        <br><small>{{ visual.area | capitalize }} · {{ visual.observation }} ({{ visual.source }})</small>
+        {% endfor %}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</details>

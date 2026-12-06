@@ -134,3 +134,47 @@
   .property-feature { gap:14px; }
   .property-cover { height:clamp(200px,54vw,320px); }
 }
+
+.investment-card h2 { margin:0 0 12px; font-size:1.16rem; }
+.investment-card p { margin:.55em 0; }
+.investment-card .investment-note { color:var(--buyer-muted); font-size:.85rem; }
+.flip-score-summary { display:flex; align-items:center; gap:14px; margin-bottom:12px; }
+.flip-score-summary p { font-size:.9rem; }
+.flip-score-dial {
+  flex:0 0 76px; height:76px; border-radius:50%; display:grid; place-content:center; text-align:center;
+  background:radial-gradient(circle, #fff 58%, transparent 60%), conic-gradient(var(--buyer-green) var(--score), #e4eae6 0);
+}
+.flip-score-dial strong { font-size:1.65rem; line-height:1; }
+.flip-score-dial small { font-size:.72rem; }
+.investment-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:0; border:0; }
+.investment-metrics > div { background:#f3f7f4; border-radius:8px; padding:9px; display:grid; align-content:space-between; gap:4px; }
+.investment-metrics dt, .investment-rows dt { color:var(--buyer-muted); font-size:.86rem; }
+.investment-metrics dd, .investment-rows dd { margin:0; font-weight:700; overflow-wrap:anywhere; }
+.investment-card :is(dt,dd) { padding:0; border:0; }
+.investment-metrics dd { font-size:clamp(1rem,1.35vw,1.35rem); }
+.investment-card .investment-loss { color:#a23529; }
+.investment-card details { border-top:1px solid var(--buyer-line); padding:9px 0; margin-top:8px; }
+.investment-card summary { cursor:pointer; font-weight:650; font-size:.9rem; }
+.investment-rows { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; margin:9px 0; border:0; }
+.investment-rows > div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,45%); align-items:start; gap:10px; }
+.investment-rows dd { text-align:right; font-size:.9rem; }
+.investment-form { margin:0; display:block; }
+.investment-form label { display:block; font-size:.85rem; margin-top:9px; }
+.investment-form input, .investment-form select { width:100%; min-width:0; margin-top:3px; display:block; }
+.investment-work { padding-inline-start:1.15rem; }
+.investment-work li { margin-bottom:8px; }
+
+.flip-recommendation h3 { margin:0 0 7px; font-size:1rem; }
+.flip-recommendation .flip-offer { margin:14px 0; }
+.flip-recommendation .recommendation-amount { margin:5px 0; }
+.flip-recommendation .offer-unavailable { color:var(--buyer-ink); font-size:1.35rem; }
+.flip-recommendation .flip-metrics { margin:9px 0 14px; }
+.flip-costs { border-top:1px solid var(--buyer-line); padding-top:12px; margin-top:13px; }
+.flip-costs .investment-rows { font-variant-numeric:tabular-nums; }
+.flip-costs small { display:block; margin-top:3px; }
+.flip-ledger-totals { border-top:1px solid var(--buyer-line); padding-top:9px; }
+.flip-ledger-totals dt { font-weight:650; }
+.flip-policy { padding-top:8px; }
+.flip-fields { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0 10px; }
+.investment-card .investment-gain { color:var(--buyer-green); }
+.investment-form [hidden] { display:none; }

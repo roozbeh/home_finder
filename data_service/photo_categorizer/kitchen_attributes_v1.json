@@ -1,0 +1,83 @@
+{
+  "version": "kitchen_attributes_v1",
+  "model": "gemma4:e2b",
+  "digest": "45d11505b91d888e353859f5deeeeff3ffc9b3aa42263c00904120c53851ef96",
+  "prompt": "Describe the main kitchen using only visible evidence. Do not guess exact materials, construction, appliance function, or hidden defects. Use unknown for a hidden, unclear, or ambiguous feature and other only for a clearly visible unlisted appearance. Modernity describes styling across fixtures; mixed means visible eras coexist. Wear is separate from age: damaged = visible break, missing piece or peeling; worn = visible scuffs, chips or abrasion; intact = visible surface clear enough to assess without apparent wear. A distant or obscured surface can be unknown. Raised panel has a projecting center; shaker has a recessed flat center and plain frame; slab has no frame. Describe cabinet finish by appearance, not underlying material. Use dominant cabinet color; two visually equal colors can be other. Counter tile has visible grout; stone-like has discernible stone pattern; laminate-like has visible print, edging or seams; solid surface means a visibly uniform continuous surface when distinguishable. Appliance mixed means different visible facade colors; absence is unknown. Exposed wall requires a visible bare backsplash area. For flooring use wood-like or vinyl-like only if visible appearance supports it; otherwise use unknown. Return one compact JSON object with the ten named keys below. Each value is exactly one listed string. No commentary. modernity = dated / mixed / contemporary / unknown; door = raised panel / shaker / slab / other / unknown; finish = natural wood appearance / painted appearance / laminate-like / other / unknown; color = white / brown / gray / black / other / unknown; counter = laminate-like / tile / stone-like / solid surface / other / unknown; cabinet_wear = damaged / worn / intact / unknown; counter_wear = damaged / worn / intact / unknown; appliance = white / black / metallic / mixed / unknown; backsplash = exposed wall / tile / slab / other / unknown; floor = tile / wood-like / vinyl-like / other / unknown.",
+  "prompt_sha256": "8516b24bb8f45c65178d328dc5fef5faa499283329dece5e109451cc8ba2793b",
+  "options": {
+    "temperature": 0,
+    "num_predict": 160
+  },
+  "resolution": 384,
+  "schema": {
+    "modernity": [
+      "dated",
+      "mixed",
+      "contemporary",
+      "unknown"
+    ],
+    "door": [
+      "raised panel",
+      "shaker",
+      "slab",
+      "other",
+      "unknown"
+    ],
+    "finish": [
+      "natural wood appearance",
+      "painted appearance",
+      "laminate-like",
+      "other",
+      "unknown"
+    ],
+    "color": [
+      "white",
+      "brown",
+      "gray",
+      "black",
+      "other",
+      "unknown"
+    ],
+    "counter": [
+      "laminate-like",
+      "tile",
+      "stone-like",
+      "solid surface",
+      "other",
+      "unknown"
+    ],
+    "cabinet_wear": [
+      "damaged",
+      "worn",
+      "intact",
+      "unknown"
+    ],
+    "counter_wear": [
+      "damaged",
+      "worn",
+      "intact",
+      "unknown"
+    ],
+    "appliance": [
+      "white",
+      "black",
+      "metallic",
+      "mixed",
+      "unknown"
+    ],
+    "backsplash": [
+      "exposed wall",
+      "tile",
+      "slab",
+      "other",
+      "unknown"
+    ],
+    "floor": [
+      "tile",
+      "wood-like",
+      "vinyl-like",
+      "other",
+      "unknown"
+    ]
+  }
+}

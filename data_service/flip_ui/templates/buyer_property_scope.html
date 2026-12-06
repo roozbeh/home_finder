@@ -1,0 +1,48 @@
+{% from 'buyer_components.html' import money %}
+{% macro cost_rows(lines) %}
+{% if lines %}
+<ul class="investment-work">
+  {% for line in lines %}
+  <li><strong>{{ line.task }} · {{ money(line.base) }}</strong><br>
+    <small>{{ money(line.low) }}–{{ money(line.high) }}{% if line.qty is defined %} · {{ line.qty }} {{ line.unit }}{% endif %}<br>
+      {% if line.quantity_basis %}{{ line.quantity_basis }}{% if line.inclusions %} · {{ line.inclusions }}{% endif %}<br>{% endif %}{{ line.source }}</small>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}<p>None identified in this plan.</p>{% endif %}
+{% endmacro %}
+  {% for plan in scope.plans if not plan.unavailable %}
+  <section data-plan-details="{{ plan.id }}"{% if plan.id != model.plan %} hidden{% endif %}>
+    <p><strong>{{ plan.label }}</strong>{% if plan.partial %} · Incomplete scope{% endif %}</p>
+    <h3>Photo-supported priced work</h3>
+    {{ cost_rows(plan.priced) }}
+    <h3>Provisional allowances</h3>
+    {{ cost_rows(plan.allowances) }}
+    <h3>Unresolved costs</h3>
+    {% if plan.unresolved %}
+    <ul class="investment-work">
+      {% for item in plan.unresolved %}<li>{{ item.area }} · {{ item.note }}</li>{% endfor %}
+    </ul>
+    {% else %}<p>No unresolved items in the saved scope.</p>{% endif %}
+    {% if plan.arv_blocker %}<p class="investment-note">{{ plan.arv_blocker }}</p>{% endif %}
+  </section>
+  {% endfor %}
+  {% for plan in scope.plans if plan.unavailable %}<p class="investment-note">{{ plan.unavailable }}</p>{% endfor %}
+  <p class="investment-note">Catalog {{ scope.catalog }}. Installed-cost allowances require contractor quotes. The calculator adds a separate contingency.</p>
+<details>
+  <summary>Photo coverage and inspections</summary>
+  <ul class="investment-work">
+    {% for area in scope.coverage %}
+    <li><strong>{{ area.label }}</strong> · {{ area.status }}<br><small>{{ area.note }}{% if area.gap %} {{ area.gap }}{% endif %}</small>
+      {% for room in area.bath_rooms %}<br><small>{{ room.label }} · {{ room.status }}. {{ room.note }}</small>{% endfor %}
+    </li>
+    {% endfor %}
+  </ul>
+</details>
+
+{% if scope.gallery_audit %}
+<details>
+  <summary>Listing photo coverage</summary>
+  <p class="investment-note">Reviewed {{ scope.gallery_audit.reviewed }} gallery images and corrected {{ scope.gallery_audit.corrected }} renovation evidence labels. {{ scope.gallery_audit.summary }}</p>
+</details>
+{% endif %}

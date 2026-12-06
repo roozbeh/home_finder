@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='buyer-analysis.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='photo-modal.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='buyer-property.css') }}">
+{% if flip_recommendation %}<script defer src="{{ url_for('static', filename='buyer-investment.js') }}"></script>{% endif %}
 {% if recommendation and recommendation.operator_saved %}<script defer src="{{ url_for('static', filename='buyer-work-notes.js') }}"></script>{% endif %}
 {% endblock %}
 {% macro gallery_photo(asset, index) %}
@@ -99,7 +100,8 @@
         {% include 'buyer_property_credit.html' %}
       </section>
 
-      {% if market == 'sale' and recommendation %}
+      {% if market == 'sale' %}{% include 'buyer_investment_cards.html' %}{% endif %}
+      {% if market == 'sale' and recommendation and not flip_recommendation.result %}
       <div class="property-decision">{% include 'buyer_purchase_card.html' %}</div>
       {% endif %}
     </div>

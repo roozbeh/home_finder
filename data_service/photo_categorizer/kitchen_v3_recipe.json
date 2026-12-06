@@ -1,0 +1,76 @@
+{
+  "version": "kitchen-gemma12b-v3.1",
+  "prompt_version": "kitchen-angle-count-eight-fields-v1",
+  "model": "gemma4:12b",
+  "tested_digest": "c7597fc90b86aff6965317f37dd5465402284e26382d9b4bf2dfe3ef1491f4b6",
+  "resolution": 768,
+  "max_images": 4,
+  "workers": 2,
+  "think": false,
+  "options": {
+    "temperature": 0,
+    "num_predict": 220
+  },
+  "schema": {
+    "modernity": [
+      "dated",
+      "mixed",
+      "contemporary",
+      "unknown"
+    ],
+    "door": [
+      "raised panel",
+      "shaker",
+      "slab",
+      "other",
+      "unknown"
+    ],
+    "finish": [
+      "natural wood appearance",
+      "painted appearance",
+      "laminate-like",
+      "other",
+      "unknown"
+    ],
+    "color": [
+      "white",
+      "brown",
+      "gray",
+      "black",
+      "other",
+      "unknown"
+    ],
+    "counter": [
+      "laminate-like",
+      "tile",
+      "stone-like",
+      "solid surface",
+      "other",
+      "unknown"
+    ],
+    "appliance": [
+      "white",
+      "black",
+      "metallic",
+      "mixed",
+      "unknown"
+    ],
+    "backsplash": [
+      "exposed wall",
+      "tile",
+      "slab",
+      "other",
+      "unknown"
+    ],
+    "floor": [
+      "tile",
+      "wood-like",
+      "vinyl-like",
+      "other",
+      "unknown"
+    ]
+  },
+  "prompt": "The supplied photographs are different angles of the same kitchen. Look at all of them and produce one kitchen assessment. Use only clearly visible evidence. Modernity means the overall visual styling of the cabinetry, counters and fixed finishes. Dated means older-looking styling predominates even when well maintained. Contemporary means recent-looking styling predominates. Mixed means meaningful elements from different eras are both present. Never infer age from wear or a single appliance. Raised panel has a projecting center, shaker has a flat recessed center and simple frame, slab has no frame. Finish, countertop and floor describe appearance, not actual material. Counter tile needs visible grout, stone-like needs a visible stone pattern, laminate-like needs visible print, edging or seams, solid surface needs a visibly uniform continuous surface. Use the dominant clearly visible appearance or other if distinct appearances are equally prominent. Choose unknown if the evidence is hidden or inconclusive. Use exposed wall only for a visible bare backsplash area. Choose a single string from each field\u2019s allowed values: {\"modernity\":[\"dated\",\"mixed\",\"contemporary\",\"unknown\"],\"door\":[\"raised panel\",\"shaker\",\"slab\",\"other\",\"unknown\"],\"finish\":[\"natural wood appearance\",\"painted appearance\",\"laminate-like\",\"other\",\"unknown\"],\"color\":[\"white\",\"brown\",\"gray\",\"black\",\"other\",\"unknown\"],\"counter\":[\"laminate-like\",\"tile\",\"stone-like\",\"solid surface\",\"other\",\"unknown\"],\"appliance\":[\"white\",\"black\",\"metallic\",\"mixed\",\"unknown\"],\"backsplash\":[\"exposed wall\",\"tile\",\"slab\",\"other\",\"unknown\"],\"floor\":[\"tile\",\"wood-like\",\"vinyl-like\",\"other\",\"unknown\"]}. Return one JSON object with eight keys and string values. Follow this valid example for a different kitchen: {\"modernity\":\"mixed\",\"door\":\"other\",\"finish\":\"painted appearance\",\"color\":\"gray\",\"counter\":\"laminate-like\",\"appliance\":\"mixed\",\"backsplash\":\"tile\",\"floor\":\"wood-like\"}. Replace the example values with what you see.",
+  "jpeg_quality": 82,
+  "ocr_version": "apple-vision-disclosures-v1"
+}
